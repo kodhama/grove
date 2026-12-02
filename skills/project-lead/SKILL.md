@@ -321,18 +321,21 @@ hand-back back to the worker, "Sending it back", below them, says how:
    or the check could not run, your own reading of the body decides. In the
    body a line counts only in a form the worker's skill gives it, at the start
    of a line of its own, and never as `not reached` on a pull request that is
-   ready.
+   ready. On a hand-back that comes back, compare its Not run list with the
+   earlier receipt's: an operation that moved from a failing line to Not run
+   goes back to the worker, unless it did not apply to this story.
 2. **Check an Exception yourself.** Where the receipt's `Exception:` field is
    not "none", rerun the receipt check as the worker's skill runs it at its
    hand-back, with what its receipt carries: `--bindings` from its Bindings
    field, `--since` from its Started time where it has one, a `--not-run` for
    each operation its pasted check shows as `not reached (declared by
-   caller)`, which must match its Not run list but for `post-work-note` and
-   `hand-back` declared before their first use, and `--handoff` where its
-   pasted check shows one, but no `--pr-body`, since item 1 reads the body. It
-   must fail on exactly one line, the one the Exception pastes, word for word,
-   and that must be an operation's line, never a table, override or body
-   line.
+   caller)`, and `--handoff` where its pasted check shows one, but no
+   `--pr-body`, since item 1 reads the body. An operation so declared that is
+   missing from the receipt's Not run list, other than `post-work-note` and
+   `hand-back` declared before their first use, goes back to the worker. The
+   rerun must fail on exactly one line, the one the Exception pastes, word for
+   word, and that must be an operation's line, never a table, override or
+   body line.
    Any other result goes back to the worker: two failing lines or more, a
    table, override or body line, or a failing line that differs from the one
    pasted. Then judge the reason it gives, and
@@ -350,11 +353,8 @@ hand-back back to the worker, "Sending it back", below them, says how:
    applied is no way around this item; otherwise it hands back blocked or
    raises a `DECISION`, and you put the Exception and its evidence to the
    maintainer. Once the maintainer rules on an Exception put to them, follow
-   that ruling.
-   On a hand-back that comes back, compare its Not run list with the earlier
-   receipt's: an operation that moved from a failing line to Not run goes
-   back to the worker, unless it did not apply to this story. An Exception
-   you or the maintainer accepted goes in your merge request (item 7).
+   that ruling. An Exception you or the maintainer accepted goes in your
+   merge request (item 7).
 3. **Accept on the evidence.** Check the story's acceptance, taken from its
    source. The receipt must show a review from a context other than the
    author's, such as a fresh-context subagent the worker started, and say
@@ -374,8 +374,10 @@ hand-back back to the worker, "Sending it back", below them, says how:
    `plan` as `bound-but-unused` for a story that is not a defect: a planner
    was bound and never called. One built from a plan unit written before its
    Started time lists `plan` under Not run, and its `Plan:` line names that
-   unit by a path that resolves: its `plan` under Not run sends it back only
-   when that line is missing or does not resolve.
+   unit by a path that resolves at the receipt's Base, not only at the head:
+   its `plan` under Not run sends it back only when that line is missing or
+   does not resolve there. A `Plan:` line naming a file that fills a unit's
+   gaps is not this case.
 4. **Review it again, from fresh context.** Invoke the performer bound to
    `review-before-merge` on the pull request, from a fresh-context subagent
    you start for it: never your own context, and never a fork of it. Ask for

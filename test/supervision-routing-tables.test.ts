@@ -715,7 +715,7 @@ describe("GRO-22 · the plan step's text", () => {
     expectAll(planStep(), [
       'A defect comes here only when its diagnosis says the fix needs a plan (see "A defect: diagnose first").',
       "Otherwise its diagnosis stands as its plan, and `plan` goes under Not run with that reason.",
-      "A story that is not a defect lists `plan` under Not run only when it ended before this step, or when it was built from a plan unit written before its Started time, whose `Plan:` line names that unit by a path that resolves.",
+      "A story that is not a defect lists `plan` under Not run only when it ended before this step, or when it was built from a plan unit at its Base: a plan unit written before its Started time, whose `Plan:` line names that unit by a path that resolves at the receipt's Base, not only at the head.",
     ]);
   });
 
@@ -1566,7 +1566,7 @@ describe("GRO-31 · a hand-back that comes back", () => {
     const fromTheStart =
       "Save each line as the check printed it, from the start of its line: one the note indented, bulleted or quoted is not read.";
     const passNotRun =
-      "Only the operations that output shows used carry, so pass the earlier receipt's Not run list as `--not-run` again, for the operations that did not apply, as step 3 says.";
+      "Only the operations that output shows used carry, so pass the earlier receipt's Not run list as `--not-run` again, for the operations that did not apply, as item 3 above says.";
     expect(text).toContain(`${passTheFile} ${fromTheStart} ${passNotRun}`);
   });
 

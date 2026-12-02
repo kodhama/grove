@@ -196,13 +196,15 @@ it looks. A defect comes here only when its diagnosis says the fix needs a
 plan (see "A defect: diagnose first"). Otherwise its diagnosis stands as its
 plan, and `plan` goes under Not run with that reason.
 
-Invoke the performer bound to `plan`, from the story's source. For a story
-whose source is already a plan unit, this confirms the unit is enough to build
-from, or fills the gaps: the files to change, the failing tests to write
-first, and how the result is verified. A unit that is enough is the story's
-plan: write no copy of it. In every other case, ask the performer for a plan
-written to a file: the whole plan, or, for a plan unit, only the gaps it
-filled.
+Invoke the performer bound to `plan`, from the story's source. A story built
+from a plan unit at its Base, as the end of this step defines it, does not
+invoke it: `plan` did not apply to that story, and the story lists it under
+Not run. For any other story whose source is already a plan unit, this
+confirms the unit is enough to build from, or fills the gaps: the files to
+change, the failing tests to write first, and how the result is verified. A
+unit that is enough is the story's plan: write no copy of it. In every other
+case, ask the performer for a plan written to a file: the whole plan, or, for
+a plan unit, only the gaps it filled.
 
 Commit any plan file written for the story on your branch, so it ships in the
 pull request. Give the receipt's `Plan:` line as `references/receipt.md` gives
@@ -210,9 +212,10 @@ it: the file's path, the plan unit the story was built from, or both where a
 file fills a unit's gaps. Where `plan` is bound by fallback, you do the
 planning yourself, any plan you write goes to a file all the same, and the
 line says so. A story that is not a defect lists `plan` under Not run only
-when it ended before this step, or when it was built from a plan unit written
-before its Started time, whose `Plan:` line names that unit by a path that
-resolves.
+when it ended before this step, or when it was built from a plan unit at its
+Base: a plan unit written before its Started time, whose `Plan:` line names
+that unit by a path that resolves at the receipt's Base, not only at the head.
+A `Plan:` line naming a file that fills a unit's gaps is not this case.
 
 Build only on settled ground. If the source is still changing, or a decision
 it cites turns out wrong or ambiguous against the code, send your lead a
@@ -422,9 +425,11 @@ merged.
   `story-worker/hand-back` when their first use is the hand-back still to
   come. An operation that applied and did not run, or that ran where the
   check cannot read it, is never declared not run: its failing line goes in
-  the receipt's `Exception:` field, and where the check then fails on more
-  than one line, the story is not ready: hand back blocked or raise a
-  `DECISION`. Add `--handoff "<path>"` when you resumed from a
+  the receipt's `Exception:` field. Where the check then fails on more than
+  one line, the story is not ready: run each such operation where the check
+  can read it and run the check again, and only where that cannot be done,
+  hand back blocked or raise a `DECISION`. Add `--handoff "<path>"` when you
+  resumed from a
   handoff whose receipt-check section holds a result, as the restart skill
   does. A handoff written during an earlier story carries nothing into this
   one, unless neither story recorded a Started: the check drops its uses and
@@ -490,11 +495,12 @@ on it (see "Context and restart"). Then:
    last edit to it. Pass the earlier receipt's Not run list as `--not-run`
    again only for operations that did not apply to this story. A line that
    failed in the earlier check stays a failing line unless that operation now
-   runs where the check reads it. Bring the receipt up to date in every field
-   the fix touched, and post it as a new note whose first line says it
-   replaces the earlier receipt and what changed. Leave the earlier note as it is: it is
-   what your lead read. Send `STATUS: ready` again, with the head as it now
-   stands and the new note's link. Then stop, as before.
+   runs where the check reads it, or it did not apply to this story. Bring the
+   receipt up to date in every field the fix touched, and post it as a new
+   note whose first line says it replaces the earlier receipt and what
+   changed. Leave the earlier note as it is: it is what your lead read. Send
+   `STATUS: ready` again, with the head as it now stands and the new note's
+   link. Then stop, as before.
 
 Where you cannot fix what was named, say so rather than hand back the same
 thing: a `DECISION` where your lead has a choice to make, a blocked hand-back
@@ -516,9 +522,9 @@ under a `## Receipt check` heading, as a handoff carries it, and pass that
 file as `--handoff`. Save each line as the check printed it, from the start of
 its line: one the note indented, bulleted or quoted is not read. Only the
 operations that output shows used carry, so pass the earlier receipt's Not run
-list as `--not-run` again, for the operations that did not apply, as step 3
-says. Where the check then carries no use from it, say so under the pasted
-output: the earlier receipt's check is the evidence for those operations.
+list as `--not-run` again, for the operations that did not apply, as item 3
+above says. Where the check then carries no use from it, say so under the
+pasted output: the earlier receipt's check is the evidence for those operations.
 
 ## Talking to your lead, and to the maintainer
 

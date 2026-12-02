@@ -46,7 +46,7 @@ describe("SKILL.md — a receipt's Exception at a ready hand-back (GRO-80)", () 
   it("reruns the check itself when the Exception is not none, and needs exactly the pasted operation's line to fail", () => {
     const text = item();
     expect(text).toContain("Where the receipt's `Exception:` field is not \"none\", rerun the receipt check");
-    expect(text).toContain("It must fail on exactly one line, the one the Exception pastes, word for word");
+    expect(text).toContain("The rerun must fail on exactly one line, the one the Exception pastes, word for word");
     expect(text).toContain("an operation's line, never a table, override or body line");
   });
 
@@ -55,9 +55,10 @@ describe("SKILL.md — a receipt's Exception at a ready hand-back (GRO-80)", () 
     expect(text).toContain("`--bindings` from its Bindings field");
     expect(text).toContain("`--since` from its Started time where it has one");
     expect(text).toContain(
-      "a `--not-run` for each operation its pasted check shows as `not reached (declared by caller)`, which must match its Not run list",
+      "a `--not-run` for each operation its pasted check shows as `not reached (declared by caller)`, and `--handoff`",
     );
     expect(text).not.toContain("a `--not-run` for each entry in its Not run list");
+    expect(text).not.toContain("which must match its Not run list");
     expect(text).toContain("`--handoff` where its pasted check shows one");
     expect(text).toContain("no `--pr-body`, since item 1 reads the body");
   });
@@ -173,6 +174,7 @@ describe("GRO-83 · the not-run route on a re-hand-back", () => {
     return start < 0 || end < start ? "" : text.slice(start, end);
   };
   const handBack = () => sectionOf(lead, "7. A hand-back");
+  const item1 = () => between(handBack(), "1. **Check the claims.**", "2. **Check an Exception yourself.**");
   const item2 = () => between(handBack(), "2. **Check an Exception yourself.**", "3. **Accept on the evidence.**");
   const item3 = () => between(handBack(), "3. **Accept on the evidence.**", "4. **Review it again, from fresh context.**");
   const item7 = () => between(handBack(), "7. **Ask the maintainer to merge**", "8. **Merge only on their approval**");
@@ -189,20 +191,38 @@ describe("GRO-83 · the not-run route on a re-hand-back", () => {
 
   it("F4: an applied operation is never declared not run; its line is the Exception, and more failing lines are not ready", () => {
     expect(step8()).toContain(
-      "An operation that applied and did not run, or that ran where the check cannot read it, is never declared not run: its failing line goes in the receipt's `Exception:` field, and where the check then fails on more than one line, the story is not ready: hand back blocked or raise a `DECISION`.",
+      "An operation that applied and did not run, or that ran where the check cannot read it, is never declared not run: its failing line goes in the receipt's `Exception:` field. Where the check then fails on more than one line, the story is not ready: run each such operation where the check can read it and run the check again, and only where that cannot be done, hand back blocked or raise a `DECISION`.",
     );
+    // Fix pass 1: the remedy comes first, as the next bullet's "fix what fails and run the check again, or hand back blocked".
+    expect(step8()).not.toContain("the story is not ready: hand back blocked or raise a `DECISION`");
+    expect(step8()).toContain("fix what fails and run the check again, or hand back blocked.");
   });
 
   it("F4: a re-hand-back passes the earlier Not run list again only for operations that did not apply, and a failing line stays failing", () => {
     expect(comesBack()).toContain(
-      "Pass the earlier receipt's Not run list as `--not-run` again only for operations that did not apply to this story. A line that failed in the earlier check stays a failing line unless that operation now runs where the check reads it.",
+      "Pass the earlier receipt's Not run list as `--not-run` again only for operations that did not apply to this story. A line that failed in the earlier check stays a failing line unless that operation now runs where the check reads it, or it did not apply to this story.",
     );
   });
 
-  it("F4: the lead compares a returned hand-back's Not run list with the earlier receipt's", () => {
-    expect(item2()).toContain(
-      "On a hand-back that comes back, compare its Not run list with the earlier receipt's: an operation that moved from a failing line to Not run goes back to the worker, unless it did not apply to this story.",
+  it("fix pass 1: a new worker passes the earlier Not run list again as item 3 above says, not as the Plan step says", () => {
+    expect(comesBack()).toContain(
+      "pass the earlier receipt's Not run list as `--not-run` again, for the operations that did not apply, as item 3 above says.",
     );
+    expect(comesBack()).not.toContain("as step 3 says");
+  });
+
+  it("F4: the lead compares a returned hand-back's Not run list with the earlier receipt's, whether or not it carries an Exception", () => {
+    const compare =
+      "On a hand-back that comes back, compare its Not run list with the earlier receipt's: an operation that moved from a failing line to Not run goes back to the worker, unless it did not apply to this story.";
+    // Fix pass 1, P1: the comparison sits in item 1, which every hand-back goes through,
+    // never inside item 2, which runs only where the receipt's Exception is not "none".
+    expect(handBack()).toContain(compare);
+    expect(item1()).toContain(compare);
+    expect(item2()).not.toContain(compare);
+    const text = handBack();
+    const gate = text.indexOf("Where the receipt's `Exception:` field is not");
+    expect(gate).toBeGreaterThan(-1);
+    expect(text.indexOf(compare)).toBeLessThan(gate);
   });
 
   it("F1: an Exception the lead cannot rerun goes back for the worker to run the operation where the check can read it", () => {
@@ -229,9 +249,12 @@ describe("GRO-83 · the not-run route on a re-hand-back", () => {
   it("P3: the rerun's --since is conditional, and its --not-run list comes from the pasted check's declared lines", () => {
     const text = item2();
     expect(text).toContain("`--since` from its Started time where it has one");
+    // Fix pass 1, P2+P3: judge() reports `by fallback` and the rest before `not reached`, so the
+    // Not run list may hold more than the declared lines; only a declared one missing from it goes back.
     expect(text).toContain(
-      "a `--not-run` for each operation its pasted check shows as `not reached (declared by caller)`, which must match its Not run list but for `post-work-note` and `hand-back` declared before their first use",
+      "a `--not-run` for each operation its pasted check shows as `not reached (declared by caller)`, and `--handoff` where its pasted check shows one, but no `--pr-body`, since item 1 reads the body. An operation so declared that is missing from the receipt's Not run list, other than `post-work-note` and `hand-back` declared before their first use, goes back to the worker.",
     );
+    expect(text).not.toContain("which must match its Not run list");
   });
 
   it("P3: the Never list's send-back does not cover the one excepted line", () => {
@@ -241,14 +264,22 @@ describe("GRO-83 · the not-run route on a re-hand-back", () => {
   });
 
   it("item 3: a story built from a plan unit written before its Started time lists `plan` as not run, in both skills", () => {
+    // Fix pass 1, P2: the carve-out is checkable: the unit's path resolves at the receipt's Base, and a gap-filling file is not it.
     expect(step3()).toContain(
-      "or when it was built from a plan unit written before its Started time, whose `Plan:` line names that unit by a path that resolves.",
+      "A story that is not a defect lists `plan` under Not run only when it ended before this step, or when it was built from a plan unit at its Base: a plan unit written before its Started time, whose `Plan:` line names that unit by a path that resolves at the receipt's Base, not only at the head. A `Plan:` line naming a file that fills a unit's gaps is not this case.",
     );
     expect(item3()).toContain(
-      "One built from a plan unit written before its Started time lists `plan` under Not run, and its `Plan:` line names that unit by a path that resolves: its `plan` under Not run sends it back only when that line is missing or does not resolve.",
+      "One built from a plan unit written before its Started time lists `plan` under Not run, and its `Plan:` line names that unit by a path that resolves at the receipt's Base, not only at the head: its `plan` under Not run sends it back only when that line is missing or does not resolve there. A `Plan:` line naming a file that fills a unit's gaps is not this case.",
     );
     // The rest of item 3 holds: no other story that is not a defect lists `plan` as not run, and an unused planner goes back.
     expect(item3()).toContain("So does one that lists `plan` as not run for any other story that is not a defect");
     expect(item3()).toContain("shows `plan` as `bound-but-unused` for a story that is not a defect: a planner was bound and never called.");
+  });
+
+  it("fix pass 1: a story built from a plan unit at its Base does not invoke `plan`, which did not apply, and lists it under Not run", () => {
+    expect(step3()).toContain(
+      "Invoke the performer bound to `plan`, from the story's source. A story built from a plan unit at its Base, as the end of this step defines it, does not invoke it: `plan` did not apply to that story, and the story lists it under Not run. For any other story whose source is already a plan unit, this confirms the unit is enough to build from, or fills the gaps",
+    );
+    expect(step3()).not.toContain("For a story whose source is already a plan unit, this confirms");
   });
 });
