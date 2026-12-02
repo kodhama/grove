@@ -364,22 +364,13 @@ hand-back back to the worker, "Sending it back", below them, says how:
    resolves at the pull request's head or on its base branch, or, where the
    plan is held in a note on a work item, by a link to that note. For a defect
    it links the diagnosis note. Every path and link the line gives must
-   resolve, and a story that is not a defect never lists `plan` under Not run,
-   but for one built from a plan unit written before its Started time that
-   was enough to build from.
+   resolve, and a story that is not a defect never lists `plan` under Not run.
    A hand-back goes back to the worker when its line is missing, reads
    `not reached`, gives a path or link that does not resolve, names no plan
    by a path or a link for a story that is not a defect, or, for a defect,
-   lacks its diagnosis link. So does one that lists `plan` as not run for any
-   other story that is not a defect, or whose pasted receipt check shows
-   `plan` as `bound-but-unused` for a story that is not a defect: a planner
-   was bound and never called. One built from a plan unit written before its
-   Started time that was enough to build from lists `plan` under Not run, and
-   its `Plan:` line names that unit alone, by a path that resolves at the
-   receipt's Base, not only at the head:
-   its `plan` under Not run sends it back only when that line is missing or
-   does not resolve there. A `Plan:` line naming a file that fills a unit's
-   gaps is not this case.
+   lacks its diagnosis link. So does one that lists `plan` as not run for a
+   story that is not a defect, or whose pasted receipt check shows `plan` as
+   `bound-but-unused` for such a story: a planner was bound and never called.
 4. **Review it again, from fresh context.** Invoke the performer bound to
    `review-before-merge` on the pull request, from a fresh-context subagent
    you start for it: never your own context, and never a fork of it. Ask for
