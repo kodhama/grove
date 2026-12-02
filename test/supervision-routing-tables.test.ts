@@ -1566,7 +1566,7 @@ describe("GRO-31 · a hand-back that comes back", () => {
     const fromTheStart =
       "Save each line as the check printed it, from the start of its line: one the note indented, bulleted or quoted is not read.";
     const passNotRun =
-      "Only the operations that output shows used carry, so pass the earlier receipt's Not run list as `--not-run` again.";
+      "Only the operations that output shows used carry, so pass the earlier receipt's Not run list as `--not-run` again, for the operations that did not apply, as item 3 above says.";
     expect(text).toContain(`${passTheFile} ${fromTheStart} ${passNotRun}`);
   });
 

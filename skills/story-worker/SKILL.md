@@ -415,10 +415,18 @@ merged.
   `node "<supervision-setup's folder>/scripts/receipt-check.mjs" --bindings
   "<the bindings file>" --since <the receipt's Started time>`,
   supervision-setup's folder being the one beside this skill's own. Add
-  `--not-run <table/op>,...` for each operation this story did not run, the
-  receipt's Not run list, and for `story-worker/post-work-note` and
+  `--not-run <table/op>,...` for each operation that did not apply to this
+  story, the receipt's Not run list, and for `story-worker/post-work-note` and
   `story-worker/hand-back` when their first use is the hand-back still to
-  come; add `--handoff "<path>"` when you resumed from a
+  come. An operation the story ended before reaching did not apply to it,
+  and its Not run entry says `not reached: <why>`. An operation that applied
+  and did not run, or that ran where the
+  check cannot read it, is never declared not run: its failing line goes in
+  the receipt's `Exception:` field. Where the check then fails on more than
+  one line, the story is not ready: run each such operation where the check
+  can read it and run the check again, and only where that cannot be done,
+  hand back blocked or raise a `DECISION`. Add `--handoff "<path>"` when you
+  resumed from a
   handoff whose receipt-check section holds a result, as the restart skill
   does. A handoff written during an earlier story carries nothing into this
   one, unless neither story recorded a Started: the check drops its uses and
@@ -481,11 +489,15 @@ on it (see "Context and restart"). Then:
    request's body alone makes no new head.
 3. **Hand back again, as step 8 says.** Rerun the receipt check on the same
    bindings file with the same Started, with the body saved again after your
-   last edit to it. Bring the receipt up to date in every field the fix
-   touched, and post it as a new note whose first line says it replaces the
-   earlier receipt and what changed. Leave the earlier note as it is: it is
-   what your lead read. Send `STATUS: ready` again, with the head as it now
-   stands and the new note's link. Then stop, as before.
+   last edit to it. Pass the earlier receipt's Not run list as `--not-run`
+   again only for operations that did not apply to this story. A line that
+   failed in the earlier check stays a failing line unless that operation now
+   runs where the check reads it, or it did not apply to this story. Bring the
+   receipt up to date in every field the fix touched, and post it as a new
+   note whose first line says it replaces the earlier receipt and what
+   changed. Leave the earlier note as it is: it is what your lead read. Send
+   `STATUS: ready` again, with the head as it now stands and the new note's
+   link. Then stop, as before.
 
 Where you cannot fix what was named, say so rather than hand back the same
 thing: a `DECISION` where your lead has a choice to make, a blocked hand-back
@@ -507,9 +519,9 @@ under a `## Receipt check` heading, as a handoff carries it, and pass that
 file as `--handoff`. Save each line as the check printed it, from the start of
 its line: one the note indented, bulleted or quoted is not read. Only the
 operations that output shows used carry, so pass the earlier receipt's Not run
-list as `--not-run` again. Where the check then carries no use from it, say so
-under the pasted output: the earlier receipt's check is the evidence for those
-operations.
+list as `--not-run` again, for the operations that did not apply, as item 3
+above says. Where the check then carries no use from it, say so under the
+pasted output: the earlier receipt's check is the evidence for those operations.
 
 ## Talking to your lead, and to the maintainer
 
