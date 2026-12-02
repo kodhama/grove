@@ -266,10 +266,10 @@ describe("GRO-83 · the not-run route on a re-hand-back", () => {
   it("item 3: a story built from a plan unit written before its Started time lists `plan` as not run, in both skills", () => {
     // Fix pass 1, P2: the carve-out is checkable: the unit's path resolves at the receipt's Base, and a gap-filling file is not it.
     expect(step3()).toContain(
-      "A story that is not a defect lists `plan` under Not run only when it ended before this step, or when it was built from a plan unit at its Base: a plan unit written before its Started time, whose `Plan:` line names that unit by a path that resolves at the receipt's Base, not only at the head. A `Plan:` line naming a file that fills a unit's gaps is not this case.",
+      "A story that is not a defect lists `plan` under Not run only when it ended before this step, or when it was built from a plan unit at its Base that was enough to build from: a plan unit written before its Started time, whose `Plan:` line names that unit by a path that resolves at the receipt's Base, not only at the head. A `Plan:` line naming a file that fills a unit's gaps is not this case.",
     );
     expect(item3()).toContain(
-      "One built from a plan unit written before its Started time lists `plan` under Not run, and its `Plan:` line names that unit by a path that resolves at the receipt's Base, not only at the head: its `plan` under Not run sends it back only when that line is missing or does not resolve there. A `Plan:` line naming a file that fills a unit's gaps is not this case.",
+      "One built from a plan unit written before its Started time that was enough to build from lists `plan` under Not run, and its `Plan:` line names that unit alone, by a path that resolves at the receipt's Base, not only at the head: its `plan` under Not run sends it back only when that line is missing or does not resolve there. A `Plan:` line naming a file that fills a unit's gaps is not this case.",
     );
     // The rest of item 3 holds: no other story that is not a defect lists `plan` as not run, and an unused planner goes back.
     expect(item3()).toContain("So does one that lists `plan` as not run for any other story that is not a defect");
@@ -278,8 +278,27 @@ describe("GRO-83 · the not-run route on a re-hand-back", () => {
 
   it("fix pass 1: a story built from a plan unit at its Base does not invoke `plan`, which did not apply, and lists it under Not run", () => {
     expect(step3()).toContain(
-      "Invoke the performer bound to `plan`, from the story's source. A story built from a plan unit at its Base, as the end of this step defines it, does not invoke it: `plan` did not apply to that story, and the story lists it under Not run. For any other story whose source is already a plan unit, this confirms the unit is enough to build from, or fills the gaps",
+      "Invoke the performer bound to `plan`, from the story's source. A story built from a plan unit at its Base that is already enough to build from, as the end of this step defines it, does not invoke it: `plan` did not apply to that story, and the story lists it under Not run. A unit at its Base that has gaps goes to the performer as any other plan unit does: the performer fills only the gaps, in a file, and the `Plan:` line names both. For any other story whose source is already a plan unit, this confirms the unit is enough to build from, or fills the gaps",
     );
     expect(step3()).not.toContain("For a story whose source is already a plan unit, this confirms");
+  });
+
+  it("fix pass 2: the planner skip covers only a unit at its Base that is already enough; a unit with gaps goes to the performer", () => {
+    // The lead's ruling (b): the Not run carve-out never lets a unit with gaps skip the planner.
+    expect(step3()).not.toContain(
+      "A story built from a plan unit at its Base, as the end of this step defines it, does not invoke it",
+    );
+    expect(step3()).toContain("A story built from a plan unit at its Base that is already enough to build from");
+    expect(step3()).toContain(
+      "A unit at its Base that has gaps goes to the performer as any other plan unit does: the performer fills only the gaps, in a file, and the `Plan:` line names both.",
+    );
+    expect(step3()).toContain("or when it was built from a plan unit at its Base that was enough to build from:");
+    expect(step3()).not.toContain("or when it was built from a plan unit at its Base: a plan unit");
+    expect(item3()).toContain(
+      "never lists `plan` under Not run, but for one built from a plan unit written before its Started time that was enough to build from.",
+    );
+    expect(item3()).toContain("its `Plan:` line names that unit alone, by a path that resolves at the receipt's Base");
+    expect(item3()).not.toContain("but for one built from a plan unit written before its Started time. ");
+    expect(item3()).not.toContain("One built from a plan unit written before its Started time lists `plan` under Not run");
   });
 });

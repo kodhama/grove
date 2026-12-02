@@ -197,14 +197,17 @@ plan (see "A defect: diagnose first"). Otherwise its diagnosis stands as its
 plan, and `plan` goes under Not run with that reason.
 
 Invoke the performer bound to `plan`, from the story's source. A story built
-from a plan unit at its Base, as the end of this step defines it, does not
-invoke it: `plan` did not apply to that story, and the story lists it under
-Not run. For any other story whose source is already a plan unit, this
-confirms the unit is enough to build from, or fills the gaps: the files to
-change, the failing tests to write first, and how the result is verified. A
-unit that is enough is the story's plan: write no copy of it. In every other
-case, ask the performer for a plan written to a file: the whole plan, or, for
-a plan unit, only the gaps it filled.
+from a plan unit at its Base that is already enough to build from, as the end
+of this step defines it, does not invoke it: `plan` did not apply to that
+story, and the story lists it under Not run. A unit at its Base that has gaps
+goes to the performer as any other plan unit does: the performer fills only
+the gaps, in a file, and the `Plan:` line names both. For any other story
+whose source is already a plan unit, this confirms the unit is enough to
+build from, or fills the gaps: the files to change, the failing tests to
+write first, and how the result is verified. A unit that is enough is the
+story's plan: write no copy of it. In every other case, ask the performer for
+a plan written to a file: the whole plan, or, for a plan unit, only the gaps
+it filled.
 
 Commit any plan file written for the story on your branch, so it ships in the
 pull request. Give the receipt's `Plan:` line as `references/receipt.md` gives
@@ -213,9 +216,10 @@ file fills a unit's gaps. Where `plan` is bound by fallback, you do the
 planning yourself, any plan you write goes to a file all the same, and the
 line says so. A story that is not a defect lists `plan` under Not run only
 when it ended before this step, or when it was built from a plan unit at its
-Base: a plan unit written before its Started time, whose `Plan:` line names
-that unit by a path that resolves at the receipt's Base, not only at the head.
-A `Plan:` line naming a file that fills a unit's gaps is not this case.
+Base that was enough to build from: a plan unit written before its Started
+time, whose `Plan:` line names that unit by a path that resolves at the
+receipt's Base, not only at the head. A `Plan:` line naming a file that fills
+a unit's gaps is not this case.
 
 Build only on settled ground. If the source is still changing, or a decision
 it cites turns out wrong or ambiguous against the code, send your lead a

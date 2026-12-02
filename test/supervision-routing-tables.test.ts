@@ -715,7 +715,7 @@ describe("GRO-22 · the plan step's text", () => {
     expectAll(planStep(), [
       'A defect comes here only when its diagnosis says the fix needs a plan (see "A defect: diagnose first").',
       "Otherwise its diagnosis stands as its plan, and `plan` goes under Not run with that reason.",
-      "A story that is not a defect lists `plan` under Not run only when it ended before this step, or when it was built from a plan unit at its Base: a plan unit written before its Started time, whose `Plan:` line names that unit by a path that resolves at the receipt's Base, not only at the head.",
+      "A story that is not a defect lists `plan` under Not run only when it ended before this step, or when it was built from a plan unit at its Base that was enough to build from: a plan unit written before its Started time, whose `Plan:` line names that unit by a path that resolves at the receipt's Base, not only at the head.",
     ]);
   });
 
@@ -767,7 +767,7 @@ describe("GRO-22 · the plan step's text", () => {
     expectAll(acceptItem(), [
       "The receipt's `Plan:` line must name the plan the story was built from: by a path that resolves at the pull request's head or on its base branch, or, where the plan is held in a note on a work item, by a link to that note.",
       "For a defect it links the diagnosis note.",
-      "Every path and link the line gives must resolve, and a story that is not a defect never lists `plan` under Not run, but for one built from a plan unit written before its Started time.",
+      "Every path and link the line gives must resolve, and a story that is not a defect never lists `plan` under Not run, but for one built from a plan unit written before its Started time that was enough to build from.",
       "A hand-back goes back to the worker when its line is missing, reads `not reached`, gives a path or link that does not resolve, names no plan by a path or a link for a story that is not a defect, or, for a defect, lacks its diagnosis link.",
       "So does one that lists `plan` as not run for any other story that is not a defect, or whose pasted receipt check shows `plan` as `bound-but-unused` for a story that is not a defect: a planner was bound and never called.",
     ]);
