@@ -52,8 +52,8 @@ Bindings:        <bindings file path>, complete at <its complete.at>; "the routi
                   since the earlier setup" and when, if a setup said so
 Rebound:         <operation: from → to, why, when — or "none">
 By fallback:     <operation: suggested <names> unavailable, or none suggested, step run by
-                  fallback — or "none". One bound by fallback that did not apply to this
-                  story goes under Not run instead, which says it was bound by fallback>
+                  fallback — or "none". One bound by fallback that did not run goes under
+                  Not run instead, which says it was bound by fallback>
 Not run:         <table/operation: why, e.g. "story-worker/browser-test: no page touched" — or "none">
 Decided myself:  <the calls you made without asking, one line each — or "none">
 Receipt check:   <the check's output, run with --since the Started time and, when the pull

@@ -1006,11 +1006,10 @@ describe("GRO-20 · documenting a change at the completion checkpoint", () => {
     expect(field).toContain("pull request's body");
   });
 
-  it("the receipt lists an operation bound by fallback that did not apply to this story under Not run", () => {
+  it("the receipt lists an operation bound by fallback that did not run under Not run", () => {
     const byFallback = oneLine(read(RECEIPT).match(/^By fallback:.*(?:\n[ \t]+\S.*)*/m)?.[0] ?? "");
     expect(byFallback).toContain("or none suggested");
-    expect(byFallback).toContain("One bound by fallback that did not apply to this story goes under Not run instead");
-    expect(byFallback).not.toContain("that did not run goes under Not run");
+    expect(byFallback).toContain("One bound by fallback that did not run goes under Not run instead");
   });
 
   it("the Docs field counts only reference, architecture and design docs, and has a value for a story that never reached the checkpoint", () => {
