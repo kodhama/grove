@@ -162,54 +162,13 @@ const heredocCommands = (body) => {
 };
 
 /**
- * A line with its heredocs taken out. Each operator's body follows the line
- * it sits on, the bodies in the operators' order, each up to the line that
- * is exactly its delimiter, or, after `<<-`, that line with its leading tabs
- * dropped. An unquoted heredoc's operator becomes a mark where its body's
- * commands are read; any other's is dropped, and every body is. Where no
- * line is exactly the delimiter but one is once its blanks are trimmed,
- * bash runs the body to the end of the input, and fails inside a compound,
- * so that body is dropped with every line after it, and nothing in it is
- * read. An operator with no such line either, as in quotes or `$((1<<n))`,
- * is left as text, and the operators after it are still read. `fed` says
- * whether any operator was taken out.
- */
-function readHeredocs(line) {
-  const lines = line.split("\n");
-  const kept = [];
-  const bodies = [];
-  let fed = false;
-  for (let n = 0; n < lines.length; n++) {
-    let text = lines[n];
-    let next = n + 1;
-    const marks = [];
-    for (const operator of text.matchAll(HEREDOC)) {
-      const [taken, dash, escaped, quoted, word] = operator;
-      const exact = lines.findIndex((body, k) => k >= next && (dash ? body.replace(/^\t+/, "") : body) === word);
-      const end = exact < 0 ? lines.findIndex((body, k) => k >= next && body.trim() === word) : exact;
-      if (end < 0) continue;
-      const runs = exact >= 0 && !escaped && !quoted;
-      if (runs) bodies.push(lines.slice(next, end).join("\n"));
-      marks.push({ at: operator.index, length: taken.length, mark: runs ? HEREDOC_MARK : "" });
-      fed = true;
-      next = exact < 0 ? lines.length : end + 1;
-    }
-    for (const { at, length, mark } of marks.reverse()) text = text.slice(0, at) + mark + text.slice(at + length);
-    kept.push(text);
-    n = next - 1;
-  }
-  return { text: kept.join("\n"), bodies, fed };
-}
-
-/**
  * A shell line's commands as text, read left to right (`found`), and whether
- * the line closed every quote, `$(`, backtick and `${` it opened (`closed`).
- * Two more say what the caller cannot see in it: `lost`, a `>` in text
- * read as no command's, as after a compound command in `(cat x) > f`,
- * `{ printf x; } > f` or `done > f`, so the file it writes is named by no
- * command; and `heredoc`, a heredoc that feeds text to a command. A
- * heredoc's body is read on its own, where it stood, scanned as a line that
- * starts inside a double quote no `"` closes: an unquoted one's for the commands it
+ * the line closed every quote and frame it opened (`closed`). Two more say
+ * what the caller cannot see in it: `lost`, a `>` in text read as no
+ * command's, as after a compound command in `(cat x) > f`, `{ printf x; } >
+ * f` or `done > f`, so the file it writes is named by no command; and
+ * `heredoc`, a heredoc that feeds text to a command. A heredoc's body is
+ * read on its own, where it stood: an unquoted one's for the commands it
  * expands, any other's dropped; a `<<<` here-string is no heredoc.
  * Outside quotes `&&`, `||`, `;`, `|&`, a `|` or `&` that is not part of a
  * redirect (`>|`, `2>&1`) and a newline end a command; inside quotes they are text, and
@@ -268,6 +227,55 @@ function readHeredocs(line) {
  * `function a b { … }` defines both names:
  * `b` is read as a command, and the body's commands are missed when `b` is
  * called.
+ */
+function commandTexts(line) {
+  return scan(line);
+}
+
+/**
+ * A line with its heredocs taken out. Each operator's body follows the line
+ * it sits on, the bodies in the operators' order, each up to the line that
+ * is exactly its delimiter, or, after `<<-`, that line with its leading tabs
+ * dropped. An unquoted heredoc's operator becomes a mark where its body's
+ * commands are read; any other's is dropped, and every body is. Where no
+ * line is exactly the delimiter but one is once its blanks are trimmed,
+ * bash runs the body to the end of the input, and fails inside a compound,
+ * so that body is dropped with every line after it, and nothing in it is
+ * read. An operator with no such line either, as in quotes or `$((1<<n))`,
+ * is left as text, and the operators after it are still read. `fed` says
+ * whether any operator was taken out.
+ */
+function readHeredocs(line) {
+  const lines = line.split("\n");
+  const kept = [];
+  const bodies = [];
+  let fed = false;
+  for (let n = 0; n < lines.length; n++) {
+    let text = lines[n];
+    let next = n + 1;
+    const marks = [];
+    for (const operator of text.matchAll(HEREDOC)) {
+      const [taken, dash, escaped, quoted, word] = operator;
+      const exact = lines.findIndex((body, k) => k >= next && (dash ? body.replace(/^\t+/, "") : body) === word);
+      const end = exact < 0 ? lines.findIndex((body, k) => k >= next && body.trim() === word) : exact;
+      if (end < 0) continue;
+      const runs = exact >= 0 && !escaped && !quoted;
+      if (runs) bodies.push(lines.slice(next, end).join("\n"));
+      marks.push({ at: operator.index, length: taken.length, mark: runs ? HEREDOC_MARK : "" });
+      fed = true;
+      next = exact < 0 ? lines.length : end + 1;
+    }
+    for (const { at, length, mark } of marks.reverse()) text = text.slice(0, at) + mark + text.slice(at + length);
+    kept.push(text);
+    n = next - 1;
+  }
+  return { text: kept.join("\n"), bodies, fed };
+}
+
+/**
+ * A line's commands as text, and whether it closed every quote, `$(`,
+ * backtick and `${` it opened, with `commandTexts`'s `lost` and `heredoc`. A heredoc's body is scanned as a line that
+ * starts inside a double quote no `"` closes.
  */
 function scan(line, heredoc = false) {
   const { text, bodies, fed } = readHeredocs(line);
@@ -570,9 +578,8 @@ function shellWords(part) {
  * view` gives `env -u HOME X=1 gh pr view` and `gh pr view`. Returns them as
  * `commands`, with `closed`, whether the caller can read the line whole: not
  * when it leaves a quote or a frame open, when a `>` redirects no command
- * (`scan`'s `lost`), or when it yields no command and is more than blanks
- * and comments, as a zsh anonymous function, `() { … }`, is; and with the
- * scanner's `heredoc`.
+ * (`lost`), or when it yields no command and is more than blanks and
+ * comments, as a zsh anonymous function, `() { … }`, is; and with `heredoc`.
  */
 export function shellCommands(line) {
   const command = (words) => {
@@ -587,7 +594,7 @@ export function shellCommands(line) {
     }
     return [[name, ...rest], ...(run < rest.length ? command(rest.slice(run)) : [])];
   };
-  const { found, closed, lost, heredoc } = scan(line);
+  const { found, closed, lost, heredoc } = commandTexts(line);
   const commands = found.flatMap((part) => command(shellWords(part).filter(Boolean))).filter((words) => words.length > 0);
   const empty = commands.length === 0 && !/^(?:[ \t]*(?:#.*)?(?:\n|$))*$/.test(line);
   return { commands, closed: closed && !lost && !empty, heredoc };
