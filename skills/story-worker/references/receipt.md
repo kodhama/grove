@@ -56,8 +56,9 @@ By fallback:     <operation: suggested <names> unavailable, or none suggested, s
                   Not run instead, which says it was bound by fallback>
 Not run:         <table/operation: why, e.g. "story-worker/browser-test: no page touched" — or "none">
 Decided myself:  <the calls you made without asking, one line each — or "none">
-Receipt check:   <the check's output, run with --since the Started time and, when the pull
-                  request is ready, --pr-body its saved body, pasted unchanged; or
+Receipt check:   <the check's output, run with --since the Started time, on a hand-back that
+                  comes back with --earlier-check the earlier receipt's check, and when the
+                  pull request is ready with --pr-body its saved body, pasted unchanged; or
                   "unavailable: <why it could not run>">
 Exception:       <the one failing receipt-check line, pasted as it printed, why it fails, and why
                   the story is ready all the same, with the evidence the check cannot see,

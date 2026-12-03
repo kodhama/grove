@@ -1562,7 +1562,7 @@ describe("GRO-31 · a hand-back that comes back", () => {
     ]);
     // Only a `used` line at the start of its line carries, so the file's layout and the earlier Not run list are said right after the file is.
     const passTheFile =
-      "And your receipt check cannot read the earlier worker's transcripts, so give it that worker's result: save the check output the earlier receipt holds to a file beside your bindings file under a `## Receipt check` heading, as a handoff carries it, and pass that file as `--handoff`.";
+      "And your receipt check cannot read the earlier worker's transcripts, so give it that worker's result: save the check output the earlier receipt holds to a file beside your bindings file under a `## Receipt check` heading, as a handoff carries it, and pass that file as `--handoff` as well as `--earlier-check`.";
     const fromTheStart =
       "Save each line as the check printed it, from the start of its line: one the note indented, bulleted or quoted is not read.";
     const passNotRun =
@@ -1798,7 +1798,7 @@ describe("KOD-44 U5 · story-worker's review rows and what a reviewer records", 
       "**Ready needs a passing check.** Send `STATUS: ready` only on a receipt check that exits 0, or on one that fails on exactly one line, which the receipt's Exception field pastes and explains, for your lead to accept or send back.",
     );
     expect(text).toContain(
-      "A failing line is an operation's line whose state is bound-but-unused, attempted-failed or no evidence, a line saying the table or the override changed since setup read it, or a line about a saved body that reads missing, malformed or repeated; the summary line repeats them and is never counted.",
+      "A failing line is an operation's line whose state is bound-but-unused, attempted-failed or no evidence, or that reads moved off failing, a line saying the table or the override changed since setup read it, or a line about a saved body that reads missing, malformed or repeated; the summary line repeats them and is never counted.",
     );
     expect(text).toContain(
       "Only an operation's line can be the excepted one: a table or override line means you rerun setup and then the check, and a body line means you fix the body and rerun the check.",

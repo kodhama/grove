@@ -321,9 +321,19 @@ hand-back back to the worker, "Sending it back", below them, says how:
    or the check could not run, your own reading of the body decides. In the
    body a line counts only in a form the worker's skill gives it, at the start
    of a line of its own, and never as `not reached` on a pull request that is
-   ready. On a hand-back that comes back, compare its Not run list with the
-   earlier receipt's: an operation that moved from a failing line to Not run
-   goes back to the worker, unless it did not apply to this story.
+   ready. On a hand-back that comes back, whatever its Exception, rerun the
+   receipt check as item 2 builds it, and add `--earlier-check` with the
+   earlier receipt's pasted check saved to a file under a `## Receipt check`
+   heading, each line from the start of its line. An operation that rerun
+   declares not run that is missing from the receipt's Not run list goes
+   back, as item 2 says. A `moved off failing` line goes back to the worker,
+   unless it is the one line the Exception pastes and item 2 accepts it.
+   Where you cannot rerun the check, such as for a worker on another
+   machine, read the worker's pasted check instead: it must show an
+   `earlier-check:` line whose count of failing lines read equals the number
+   of operation lines failing in the earlier receipt's pasted check, and no
+   `moved off failing` line other than the one an accepted Exception pastes.
+   Otherwise the hand-back goes back.
 2. **Check an Exception yourself.** Where the receipt's `Exception:` field is
    not "none", rerun the receipt check as the worker's skill runs it at its
    hand-back, with what its receipt carries: `--bindings` from its Bindings

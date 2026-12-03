@@ -428,7 +428,8 @@ merged.
   hand back blocked or raise a `DECISION`. Add `--handoff "<path>"` when you
   resumed from a
   handoff whose receipt-check section holds a result, as the restart skill
-  does. A handoff written during an earlier story carries nothing into this
+  does. On a hand-back that comes back, add `--earlier-check "<path>"` with
+  the earlier receipt's check, as "A hand-back that comes back" says. A handoff written during an earlier story carries nothing into this
   one, unless neither story recorded a Started: the check drops its uses and
   says how many. When the pull request is ready, save its body to a file
   beside your bindings file, unchanged and after your last edit to it, with
@@ -443,7 +444,8 @@ merged.
   check that exits 0, or on one that fails on exactly one line, which the
   receipt's Exception field pastes and explains, for your lead to accept or
   send back. A failing line is an operation's line whose state is
-  bound-but-unused, attempted-failed or no evidence, a line saying the
+  bound-but-unused, attempted-failed or no evidence, or that reads moved off
+  failing, a line saying the
   table or the override changed since setup read it, or a line about a
   saved body that reads missing, malformed or repeated; the summary line
   repeats them and is never counted. Only an operation's line can be the
@@ -490,9 +492,15 @@ on it (see "Context and restart"). Then:
 3. **Hand back again, as step 8 says.** Rerun the receipt check on the same
    bindings file with the same Started, with the body saved again after your
    last edit to it. Pass the earlier receipt's Not run list as `--not-run`
-   again only for operations that did not apply to this story. A line that
-   failed in the earlier check stays a failing line unless that operation now
-   runs where the check reads it, or it did not apply to this story. Bring the
+   again only for operations that did not apply to this story. Save the
+   check output the earlier receipt holds to a file beside your bindings file
+   under a `## Receipt check` heading, each line from the start of its line,
+   and pass it as `--earlier-check "<that file>"`. A line that failed in the
+   earlier check stays a failing line unless that operation now runs where
+   the check reads it: where it now reads not reached, by fallback or
+   unavailable, or is gone from the bindings, the check prints it as `moved
+   off failing` and fails. Where that operation did not apply to this story
+   after all, that line is the receipt's Exception, saying why. Bring the
    receipt up to date in every field the fix touched, and post it as a new
    note whose first line says it replaces the earlier receipt and what
    changed. Leave the earlier note as it is: it is what your lead read. Send
@@ -516,7 +524,7 @@ it comes from that receipt, with its link. And your receipt check cannot read
 the earlier worker's transcripts, so give it that worker's result: save the
 check output the earlier receipt holds to a file beside your bindings file
 under a `## Receipt check` heading, as a handoff carries it, and pass that
-file as `--handoff`. Save each line as the check printed it, from the start of
+file as `--handoff` as well as `--earlier-check`. Save each line as the check printed it, from the start of
 its line: one the note indented, bulleted or quoted is not read. Only the
 operations that output shows used carry, so pass the earlier receipt's Not run
 list as `--not-run` again, for the operations that did not apply, as item 3
