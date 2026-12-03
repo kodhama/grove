@@ -2064,6 +2064,26 @@ describe("GRO-85 · reading an earlier hand-back's check", () => {
     expect(operations).toBe(0);
   });
 
+  it("takes an operation line whose state the check never prints as unreadable, and reads no state from it", () => {
+    const lines = [
+      "story-worker/plan: bound-but-",
+      "story-worker/build: gibberish",
+      "story-worker/review: used",
+      "story-worker/hand-back: not in the bindings",
+      "story-worker/simplify: moved off failing: was bound-but-unused",
+      "story-worker/doc-review: moved off failing: was gibberish, now not reached (declared by caller) x",
+      "story-worker/capture: moved off failing: was no evidence, now used x in s-old",
+      "story-worker/restart:",
+    ];
+    const { failing, operations, unreadable } = earlier(
+      "story-worker/compound: bound-but-unused compound-engineering:ce-compound",
+      ...lines,
+    ) as ReturnType<typeof earlier> & { unreadable: string[] };
+    expect(unreadable).toEqual(lines);
+    expect([...failing]).toEqual([["story-worker/compound", "bound-but-unused"]]);
+    expect(operations).toBe(1);
+  });
+
   it("reads only the receipt-check section, and only lines from their start", () => {
     const text = [
       "story-worker/plan: bound-but-unused compound-engineering:ce-plan",
@@ -2675,6 +2695,9 @@ describe("MQ-353 · the command line", () => {
       ["a section with no operation line", () => ["--earlier-check", saved("summary: 0 used")], "holds no operation line"],
       ["the flag twice", () => { const p = earlierFailingPlan(); return ["--earlier-check", p, "--earlier-check", p]; }, "--earlier-check given more than once"],
       ["a path with a line break", () => ["--earlier-check", `${earlierFailingPlan()}\nstory-worker/plan: used x in y`], "--earlier-check <path> holds a line break"],
+      // P2: a mis-saved baseline whose failing line lost its state would pass a plan now declared not run.
+      ["a truncated failing state", () => ["--not-run", "story-worker/plan", "--earlier-check", saved("story-worker/plan: bound-but-")], `names no state the check prints: "story-worker/plan: bound-but-"`],
+      ["an unknown state", () => ["--not-run", "story-worker/plan", "--earlier-check", saved("story-worker/plan: gibberish")], `names no state the check prints: "story-worker/plan: gibberish"`],
     ])("refuses %s, exiting 2 before any report", (_what, args, why) => {
       const result = run(afterOf(), ...args());
       expect(result.status).toBe(2);

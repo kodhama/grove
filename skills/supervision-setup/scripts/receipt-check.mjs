@@ -167,8 +167,9 @@
  * 2 on bad arguments (a `--since` that is not a time with its zone, such as
  * `2026-10-08T21:16:31Z`, a `--pr-body` or `--earlier-check` path that holds
  * a line break, and `--earlier-check` given twice, included) or unusable
- * input (an `--earlier-check` file that is missing or holds no operation line
- * under its heading, a bindings file setup
+ * input (an `--earlier-check` file that is missing, holds an operation line
+ * that names no state the check prints, such as a failing state cut short,
+ * or holds no operation line under its heading, a bindings file setup
  * did not complete, one listing no transcripts, one recording no sha256 for
  * its table or its override, or a malformed entry, a transcript or a handoff
  * that is not a file, a `--pr-body` path, the empty one included, that is not
@@ -691,8 +692,9 @@ function readBody(path) {
 
 /**
  * The earlier hand-back's check saved at `path`, as `readEarlierCheck` reads
- * it, with its path, or the reason it cannot be used: no file, or no
- * operation line under its `## Receipt check` heading.
+ * it, with its path, or the reason it cannot be used: no file, an
+ * operation line that names no state the check prints, or no operation line
+ * under its `## Receipt check` heading.
  */
 function readEarlier(path) {
   const error = `no earlier-check file at ${path}`;
@@ -704,6 +706,10 @@ function readEarlier(path) {
     return { error };
   }
   const earlier = readEarlierCheck(text);
+  const [unreadable] = earlier.unreadable;
+  if (unreadable !== undefined) {
+    return { error: `--earlier-check ${path} holds an operation line that names no state the check prints: "${unreadable}"` };
+  }
   if (earlier.operations === 0) {
     return { error: `--earlier-check ${path} holds no operation line under a "## Receipt check" heading` };
   }

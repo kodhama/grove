@@ -292,8 +292,10 @@ check lists it; later units of that plan build the gate on it.
   tail>`, and fails the check, whatever `--not-run` says. One still failing
   keeps its usual line; one now `used` passes. The header names the file and
   how many failing lines it read, and the summary counts the moved ones. A
-  file that is missing or holds no operation line under its heading, the
-  flag given twice, or a path holding a line break exits 2. `--handoff` is
+  file that is missing, holds an operation line that names no state the
+  check prints (a failing state cut short, say), or holds no operation line
+  under its heading, the flag given twice, or a path holding a line break
+  exits 2, before any transcript is read. `--handoff` is
   unchanged: it carries only `used` lines, so a restart's handoff never
   triggers this.
 

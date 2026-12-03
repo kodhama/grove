@@ -42,7 +42,9 @@
  * section of the check a sent-back worker pasted into its earlier receipt,
  * for the failing lines a handoff never carries: each operation line there
  * that reads bound-but-unused, attempted-failed, no evidence, or `moved off
- * failing: was <state>`, by key, with the state it failed in.
+ * failing: was <state>`, by key, with the state it failed in. An operation
+ * line that starts with no state the check prints is unreadable, so the
+ * check refuses the file rather than read it as nothing failing.
  *
  * Plan: docs/plans/2026-09-25-0105-feat-supervision-operating-model-plan.md,
  * U8 and KTD12; the whole place, MQ-377:
@@ -103,32 +105,57 @@ function sectionOf(text) {
 
 /**
  * An operation's line, from the start of its line: group 1 its `table/op`
- * key, group 2 the state it failed in, when it failed. A line the check moved
- * off failing names the state it failed in first, so a third hand-back reads
- * it as failing too (GRO-85).
+ * key, group 2 the text after it, absent for a line holding the key alone.
  */
-const OPERATION_LINE = new RegExp(
-  String.raw`^(\S+\/\S+): (?:(?:moved off failing: was )?(${[...FAILING].join("|")})(?=[ ,]|$))?`,
+const OPERATION_LINE = /^(\S+\/\S+):(?: (.*))?$/;
+/** The failing states as regex alternatives. */
+const FAILING_TEXT = [...FAILING].join("|");
+/**
+ * The start of each state the check prints after an operation's key
+ * (`usualLine` and `usedLine` in `receipt-check.mjs`): used, plain or shared,
+ * then its performer; by fallback or unavailable; not reached, then its
+ * performer; a failing state, then its performer; or, for a line moved off
+ * failing (GRO-85), the failing state it was in, then what it reads now: by
+ * fallback, unavailable, not reached, or not in the bindings. Group 1 is a
+ * failing state, group 2 a moved line's. A moved line names the state it
+ * failed in first, so a third hand-back reads it as failing too.
+ */
+const STATE_TEXT = new RegExp(
+  String.raw`^(?:used (?:\(shared\): )?\S|(?:by fallback|unavailable) \(no performer to find\)|` +
+    String.raw`not reached \(declared by caller\) \S|(${FAILING_TEXT}) \S|` +
+    String.raw`moved off failing: was (${FAILING_TEXT}), now ` +
+    String.raw`(?:(?:by fallback|unavailable) \(no performer to find\)|not reached \(declared by caller\) \S|not in the bindings$))`,
 );
 
 /**
  * GRO-85 — what an earlier hand-back's pasted check says failed: each
  * operation whose line there failed, by `table/op` key, with the state it
- * failed in (`failing`), and how many operation lines its `## Receipt check`
- * section holds (`operations`), none when it has no such section. A `used`,
- * `not reached`, `by fallback` or `unavailable` line is not failing.
+ * failed in (`failing`); how many operation lines its `## Receipt check`
+ * section holds (`operations`), none when it has no such section; and each
+ * operation line whose text after its key starts with no state the check
+ * prints (`unreadable`), such as a failing state cut short, which reads no
+ * state and counts as no operation line, so a mis-saved check cannot pass as
+ * one with nothing failing. A `used`, `not reached`, `by fallback` or
+ * `unavailable` line is not failing.
  */
 export function readEarlierCheck(text) {
   const failing = new Map();
+  const unreadable = [];
   let operations = 0;
-  for (const line of sectionOf(text)) {
-    const match = OPERATION_LINE.exec(line.trimEnd());
-    if (!match) continue;
+  for (const line of sectionOf(text).map((each) => each.trimEnd())) {
+    const operation = OPERATION_LINE.exec(line);
+    if (!operation) continue;
+    const [, key, after] = operation;
+    const state = STATE_TEXT.exec(after ?? "");
+    if (!state) {
+      unreadable.push(line);
+      continue;
+    }
     operations += 1;
-    const [, key, state] = match;
-    if (state && !failing.has(key)) failing.set(key, state);
+    const was = state[1] ?? state[2];
+    if (was && !failing.has(key)) failing.set(key, was);
   }
-  return { failing, operations };
+  return { failing, operations, unreadable };
 }
 
 /** The line the check prints for its `--since`; group 1 is the time as given. */
