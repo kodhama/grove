@@ -270,7 +270,7 @@ function reviewEvidence(files, rollouts, carried) {
       const match = bindingFor(review.skill, file);
       if (!match) continue;
       const old = kept.get(key);
-      const skillTrusted = skillFilesFor(boundOp(review.skill, file)).has(review.skillFile) && (old?.skillTrusted ?? true);
+      const skillTrusted = review.skillFile !== undefined && skillFilesFor(boundOp(review.skill, file)).has(review.skillFile) && (old?.skillTrusted ?? true);
       kept.set(key, { role: file.role, review: old ? survivor(old.review, review) : review, skillTrusted,
         match: old && rank(old.match) <= rank(match) ? old.match : match });
     }

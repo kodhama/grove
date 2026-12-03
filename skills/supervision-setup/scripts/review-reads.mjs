@@ -315,7 +315,7 @@ function readsOnly([name, ...rest]) {
  */
 function namesFile(path, cwd, file) {
   if (typeof path !== "string" || path === "" || file === null) return false;
-  const real = isAbsolute(path) || cwd !== null ? resolvedFile(path, cwd) : null;
+  const real = resolvedFile(path, cwd);
   if (real !== null && (file === real || file.startsWith(real.endsWith("/") ? real : `${real}/`))) return true;
   return !isAbsolute(path) && file.endsWith(`/${path}`);
 }
@@ -329,14 +329,15 @@ function namesFile(path, cwd, file) {
  */
 function writes(record, file) {
   const item = codexItem(record);
+  const cwd = commandCwd(item);
   if (item?.type === "FileChange") {
     const changes = Object.entries(item.changes ?? {});
-    return changes.some(([path, change]) => [path, change?.move_path].some((named) => namesFile(named, commandCwd(item), file)));
+    return changes.some(([path, change]) => [path, change?.move_path].some((named) => namesFile(named, cwd, file)));
   }
   if (item?.type === "CommandExecution") {
     const { commands, closed } = shellCommands(codexShellLine(item.command));
     return !closed || commands.some((words) => !readsOnly(words) && words.some((word) => EXPANDS.test(word)
-      || [word, ...word.split(/[<>|&]+/)].some((part) => namesFile(part, commandCwd(item), file))));
+      || [word, ...word.split(/[<>|&]+/)].some((part) => namesFile(part, cwd, file))));
   }
   const call = record?.type === "response_item" ? record.payload : null;
   if (call?.name === "write_stdin") return true;
