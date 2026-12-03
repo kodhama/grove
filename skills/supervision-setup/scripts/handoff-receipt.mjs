@@ -38,11 +38,18 @@
  * line's read and arguments stay with it (`detail`), so a second restart
  * carries them unchanged.
  *
+ * An earlier hand-back's check (GRO-85): `readEarlierCheck` reads the same
+ * section of the check a sent-back worker pasted into its earlier receipt,
+ * for the failing lines a handoff never carries: each operation line there
+ * that reads bound-but-unused, attempted-failed, no evidence, or `moved off
+ * failing: was <state>`, by key, with the state it failed in.
+ *
  * Plan: docs/plans/2026-09-25-0105-feat-supervision-operating-model-plan.md,
  * U8 and KTD12; the whole place, MQ-377:
  * docs/plans/2026-10-04-0734-feat-receipt-check-credits-calls-that-ran-plan.md,
  * KTD6 and U4; every review and what it read, KOD-44:
- * docs/plans/2026-11-08-kod-44-merge-gate-plan.md, U2 and KTD10.
+ * docs/plans/2026-11-08-kod-44-merge-gate-plan.md, U2 and KTD10; an earlier
+ * hand-back's check, GRO-85: docs/plans/2026-12-03-gro-85-earlier-check-plan.md, U1.
  */
 import { readFileSync } from "node:fs";
 
@@ -83,6 +90,44 @@ export function readDetail(record) {
   return `${read}; args ${record.args === null ? "none" : JSON.stringify(record.args)}`;
 }
 
+/** The lines of a text's `## Receipt check` section, up to the next `## ` heading; none when it has no such section. */
+function sectionOf(text) {
+  const lines = text.split("\n");
+  const start = lines.findIndex((line) => line.trim() === HANDOFF_SECTION);
+  if (start < 0) return [];
+  const end = lines.findIndex((line, i) => i > start && line.startsWith("## "));
+  return lines.slice(start + 1, end < 0 ? undefined : end);
+}
+
+/**
+ * An operation's line, from the start of its line: group 1 its `table/op`
+ * key, group 2 the state it failed in, when it failed. A line the check moved
+ * off failing names the state it failed in first, so a third hand-back reads
+ * it as failing too (GRO-85).
+ */
+const OPERATION_LINE =
+  /^(\S+\/\S+): (?:(?:moved off failing: was )?(bound-but-unused|attempted-failed|no evidence)(?=[ ,]|$))?/;
+
+/**
+ * GRO-85 — what an earlier hand-back's pasted check says failed: each
+ * operation whose line there failed, by `table/op` key, with the state it
+ * failed in (`failing`), and how many operation lines its `## Receipt check`
+ * section holds (`operations`), none when it has no such section. A `used`,
+ * `not reached`, `by fallback` or `unavailable` line is not failing.
+ */
+export function readEarlierCheck(text) {
+  const failing = new Map();
+  let operations = 0;
+  for (const line of sectionOf(text)) {
+    const match = OPERATION_LINE.exec(line.trimEnd());
+    if (!match) continue;
+    operations += 1;
+    const [, key, state] = match;
+    if (state && !failing.has(key)) failing.set(key, state);
+  }
+  return { failing, operations };
+}
+
 /** The line the check prints for its `--since`; group 1 is the time as given. */
 const SINCE_LINE = /^since (\S+): calls before it are not counted$/;
 
@@ -101,10 +146,7 @@ function keysMatching(lines, pattern) {
  * joined, which reads as no time.
  */
 export function readHandoff(path) {
-  const lines = readFileSync(path, "utf8").split("\n");
-  const start = lines.findIndex((line) => line.trim() === HANDOFF_SECTION);
-  const end = lines.findIndex((line, i) => i > start && line.startsWith("## "));
-  const section = start < 0 ? [] : lines.slice(start + 1, end < 0 ? undefined : end);
+  const section = sectionOf(readFileSync(path, "utf8"));
   const all = new Map();
   for (const line of section) {
     const match = USED_LINE.exec(line.trimEnd());

@@ -136,15 +136,39 @@
  * given, not the pull request, and a line inside a fenced block or an HTML
  * comment counts as a line.
  *
+ * An earlier hand-back's check (GRO-85): with `--earlier-check <file>`, the
+ * check also reads the check a sent-back worker pasted into its earlier
+ * receipt, saved under a `## Receipt check` heading, each line from the start
+ * of its line, as for `--handoff` (`handoff-receipt.mjs` reads it). Each
+ * operation whose line there failed (bound-but-unused, attempted-failed, no
+ * evidence, or moved off failing itself, so a third hand-back chains) and
+ * that now reads `not reached`, `by fallback` or `unavailable`, or is no
+ * longer in the bindings, fails, whatever `--not-run` says. Its line replaces
+ * the operation's usual line, so one operation still gives one failing line:
+ *
+ *   story-worker/plan: moved off failing: was bound-but-unused, now not reached (declared by caller) compound-engineering:ce-plan
+ *
+ * or `now by fallback (no performer to find)`, `now unavailable (…)` or
+ * `now not in the bindings`. An operation still failing keeps its usual line,
+ * and one now `used`, plain or shared, passes. The header says
+ * `earlier-check: <file> (<n> failing lines read)`, and the summary ends its
+ * counts with how many moved off failing. The earlier check's `--since` is
+ * not compared. `--handoff` is unchanged: a restart's handoff shows operations
+ * not yet run, and a moved line is never a `used` line, so none carries.
+ *
  * Usage: receipt-check.mjs --bindings <bindings.json> [--not-run <table/op>,...]
- * [--handoff <handoff.md>] [--since <zoned time>] [--pr-body <body.md>]. Exits
+ * [--handoff <handoff.md>] [--earlier-check <check.md>] [--since <zoned time>]
+ * [--pr-body <body.md>]. Exits
  * 1 when any operation is bound-but-unused, attempted-failed or has no
- * evidence, when the routing table or the repo's override changed since setup
+ * evidence, or moved off failing against the check given as `--earlier-check`,
+ * when the routing table or the repo's override changed since setup
  * read it (the bindings then follow other suggestions), or when the body
  * given as `--pr-body` holds a required line missing, malformed or repeated,
  * 2 on bad arguments (a `--since` that is not a time with its zone, such as
- * `2026-10-08T21:16:31Z`, and a `--pr-body` path that holds a line break,
- * included) or unusable input (a bindings file setup
+ * `2026-10-08T21:16:31Z`, a `--pr-body` or `--earlier-check` path that holds
+ * a line break, and `--earlier-check` given twice, included) or unusable
+ * input (an `--earlier-check` file that is missing or holds no operation line
+ * under its heading, a bindings file setup
  * did not complete, one listing no transcripts, one recording no sha256 for
  * its table or its override, or a malformed entry, a transcript or a handoff
  * that is not a file, a `--pr-body` path, the empty one included, that is not
@@ -159,14 +183,16 @@
  * KTD4, KTD6, KTD9, KTD10, U3 and U4; the pull request's body, GRO-21:
  * docs/plans/2026-10-11-gro-21-required-capture-line-plan.md, KTD3, KTD4,
  * KTD8 and U2; every review and what it read, KOD-44:
- * docs/plans/2026-11-08-kod-44-merge-gate-plan.md, U2 and KTD10.
+ * docs/plans/2026-11-08-kod-44-merge-gate-plan.md, U2 and KTD10; an earlier
+ * hand-back's check, GRO-85:
+ * docs/plans/2026-12-03-gro-85-earlier-check-plan.md, KTD1-KTD6 and U2.
  */
 import { existsSync, readFileSync, statSync } from "node:fs";
 import process from "node:process";
 import { parseArgs } from "node:util";
 import { isEntry } from "./entry.mjs";
 import { scopeCalls, sinceTime } from "./call-scope.mjs";
-import { CARRIED, readDetail, readHandoff } from "./handoff-receipt.mjs";
+import { CARRIED, readDetail, readEarlierCheck, readHandoff } from "./handoff-receipt.mjs";
 import { carriedUse, creditable, hasPerformer, judge, matches, ranCalls, unqualified } from "./operation-state.mjs";
 import { LINE_BREAK, readBodyLines } from "./pr-body-lines.mjs";
 import { readReviewReads } from "./review-reads.mjs";
@@ -225,9 +251,12 @@ function sharedWith(binding, credited, bindings, marked) {
  * unbound skills, and for a handoff how many uses it carried and how many it
  * dropped for a `--since` other than this run's. `shared` names the other
  * operations the call a used row was credited for could have credited too;
- * it is absent when there are none.
+ * it is absent when there are none. `earlier` is an earlier hand-back's check
+ * as `readEarlierCheck` reads it, with its `path`, or null: each operation it
+ * shows failing that now reads neither `used` nor failing, or has no row,
+ * gets `moved`, the state it failed in (GRO-85).
  */
-export function checkReceipts({ bindings, notRun = [], handoff = null, table = null, since = null }) {
+export function checkReceipts({ bindings, notRun = [], handoff = null, table = null, since = null, earlier = null }) {
   const routing = table ?? tableOf(bindings);
   const found = readTranscripts(bindings.transcripts ?? []);
   const { transcripts } = found;
@@ -287,6 +316,7 @@ export function checkReceipts({ bindings, notRun = [], handoff = null, table = n
       ...(uses && { uses }),
     };
   });
+  if (earlier) movedOffFailing(operations, earlier.failing);
   return {
     transcripts,
     since,
@@ -301,7 +331,26 @@ export function checkReceipts({ bindings, notRun = [], handoff = null, table = n
           since: carried.since,
         }
       : null,
+    earlier: earlier ? { path: earlier.path, read: earlier.failing.size } : null,
   };
+}
+
+/**
+ * GRO-85 — mark each operation the earlier check shows failing that no longer
+ * fails, after `judge` has given every row its state: a row reading `used`
+ * or failing is left as it is, any other row gets `moved`, the state it
+ * failed in, and an operation with no row gets one, `not in the bindings`.
+ */
+function movedOffFailing(operations, failing) {
+  for (const [key, was] of failing) {
+    const row = operations.find((op) => `${op.table}/${op.id}` === key);
+    if (!row) {
+      const slash = key.indexOf("/");
+      operations.push({ table: key.slice(0, slash), id: key.slice(slash + 1), performer: null, state: "not in the bindings", moved: was });
+    } else if (row.state !== "used" && !FAILING.has(row.state)) {
+      row.moved = was;
+    }
+  }
 }
 
 /** How many carried uses a row shows: each of its listed uses, or the row itself, whose place is carried. */
@@ -395,8 +444,19 @@ function operationLines(row) {
   return row.uses ? row.uses.map((use) => usedLine(name, row.performer, use)) : [operationLine(row)];
 }
 
-/** One report line for an operation. */
+/**
+ * One report line for an operation: its usual line, or for one moved off
+ * failing (GRO-85), the state it failed in and that line's tail.
+ */
 function operationLine(row) {
+  const usual = usualLine(row);
+  if (!row.moved) return usual;
+  const name = `${row.table}/${row.id}`;
+  return `${name}: moved off failing: was ${row.moved}, now ${usual.slice(name.length + 2)}`;
+}
+
+/** An operation's line by its state alone. */
+function usualLine(row) {
   const name = `${row.table}/${row.id}`;
   const note = row.note ? ` (${row.note})` : "";
   switch (row.state) {
@@ -409,6 +469,8 @@ function operationLine(row) {
       return `${name}: not reached (declared by caller) ${row.performer}${note}`;
     case "no evidence":
       return `${name}: no evidence ${row.performer} (a transcript is missing${row.note ? `; ${row.note}` : ""})`;
+    case "not in the bindings":
+      return `${name}: not in the bindings`;
     default:
       return `${name}: ${row.state} ${row.performer}${note}`;
   }
@@ -504,6 +566,7 @@ function formatReport(result, bindings, bindingsPath, body) {
     const why = dropped > 0 ? `, ${dropped} dropped: carried since ${since ?? "none"}, this run's ${result.since ?? "none"}` : "";
     lines.push(`handoff: ${path} (${merged} earlier uses carried${why})`);
   }
+  if (result.earlier) lines.push(`earlier-check: ${result.earlier.path} (${result.earlier.read} failing lines read)`);
   lines.push(...result.operations.flatMap(operationLines));
   lines.push(...result.unbound.map((u) => `used-but-unbound: ${u.name} in ${u.where}`));
   lines.push(...bodyLines(body, result.table.skill));
@@ -513,6 +576,7 @@ function formatReport(result, bindings, bindingsPath, body) {
     `summary: ${count("used") - shared} used, ${shared} used (shared), ${count("bound-but-unused")} bound-but-unused, ` +
       `${count("attempted-failed")} attempted-failed, ${count("not reached")} not reached, ${count("no evidence")} no evidence, ` +
       `${result.unbound.length} used-but-unbound` +
+      (result.earlier ? `, ${result.operations.filter((row) => row.moved).length} moved off failing` : "") +
       (result.table.changed ? "; the table changed since setup" : "") +
       (result.table.override?.changed ? "; the override changed since setup" : ""),
   );
@@ -524,7 +588,15 @@ function readOptions(argv) {
   const text = { type: "string" };
   let values;
   try {
-    const options = { bindings: text, handoff: text, since: text, "pr-body": text, "not-run": { ...text, multiple: true } };
+    const options = {
+      bindings: text,
+      handoff: text,
+      since: text,
+      "pr-body": text,
+      "not-run": { ...text, multiple: true },
+      // Multiple, so a second use is refused below rather than silently taking the last.
+      "earlier-check": { ...text, multiple: true },
+    };
     ({ values } = parseArgs({ args: argv, options }));
   } catch (error) {
     return { error: error.message };
@@ -543,7 +615,14 @@ function readOptions(argv) {
   if (prBody !== null && LINE_BREAK.test(prBody)) {
     return { error: "--pr-body <path> holds a line break; save the body to a path on one line" };
   }
-  return { bindings: values.bindings, handoff: values.handoff ?? null, notRun, since, prBody };
+  const earlierChecks = values["earlier-check"] ?? [];
+  if (earlierChecks.length > 1) return { error: "--earlier-check given more than once; pass the one earlier check" };
+  const earlierCheck = earlierChecks[0] ?? null;
+  // The header prints this path as given: a break in it would start a line of its own.
+  if (earlierCheck !== null && LINE_BREAK.test(earlierCheck)) {
+    return { error: "--earlier-check <path> holds a line break; save the earlier check to a path on one line" };
+  }
+  return { bindings: values.bindings, handoff: values.handoff ?? null, notRun, since, prBody, earlierCheck };
 }
 
 /** Load a bindings file setup completed, or return the reason it cannot be used. */
@@ -612,18 +691,43 @@ function readBody(path) {
   }
 }
 
+/**
+ * The earlier hand-back's check saved at `path`, as `readEarlierCheck` reads
+ * it, with its path, or the reason it cannot be used: no file, or no
+ * operation line under its `## Receipt check` heading.
+ */
+function readEarlier(path) {
+  let text;
+  try {
+    text = statOf(path)?.isFile() ? readFileSync(path, "utf8") : null;
+  } catch {
+    text = null;
+  }
+  if (text === null) return { error: `no earlier-check file at ${path}` };
+  const earlier = readEarlierCheck(text);
+  if (earlier.operations === 0) {
+    return { error: `--earlier-check ${path} holds no operation line under a "## Receipt check" heading` };
+  }
+  return { path, ...earlier };
+}
+
 /** Run from the command line: print the report and exit by its result. */
 function main(argv) {
   const options = readOptions(argv);
   const loaded = options.error ? options : loadBindings(options.bindings);
   if (loaded.error) {
     process.stderr.write(
-      `receipt-check: ${loaded.error}\nUsage: receipt-check.mjs --bindings <path> [--not-run <table/op>,...] [--handoff <path>] [--since <zoned time>] [--pr-body <path>]\n`,
+      `receipt-check: ${loaded.error}\nUsage: receipt-check.mjs --bindings <path> [--not-run <table/op>,...] [--handoff <path>] [--earlier-check <path>] [--since <zoned time>] [--pr-body <path>]\n`,
     );
     return 2;
   }
   if (options.handoff && !statOf(options.handoff)?.isFile()) {
     process.stderr.write(`receipt-check: no handoff file at ${options.handoff}\n`);
+    return 2;
+  }
+  const earlier = options.earlierCheck === null ? null : readEarlier(options.earlierCheck);
+  if (earlier?.error) {
+    process.stderr.write(`receipt-check: ${earlier.error}\n`);
     return 2;
   }
   const body = options.prBody === null ? null : readBody(options.prBody);
@@ -641,11 +745,12 @@ function main(argv) {
     process.stderr.write(`receipt-check: ${options.bindings} ${missing}\n`);
     return 2;
   }
-  const result = checkReceipts({ ...options, bindings: loaded.bindings, table });
+  const result = checkReceipts({ ...options, bindings: loaded.bindings, table, earlier });
   process.stdout.write(`${formatReport(result, loaded.bindings, options.bindings, body).join("\n")}\n`);
   // Bindings judged against a table other than the one setup bound prove nothing (GRO-12).
   const changed = table.changed || table.override?.changed;
-  const unused = result.operations.some((row) => FAILING.has(row.state));
+  // An operation that failed at the earlier hand-back and no longer reads failing or used fails too (GRO-85).
+  const unused = result.operations.some((row) => FAILING.has(row.state) || row.moved);
   // A body that was given fails the check unless every line it must carry was found.
   const lacking = body?.lines.some((row) => row.state !== "found");
   return changed || unused || lacking ? 1 : 0;
