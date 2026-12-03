@@ -281,6 +281,21 @@ check lists it; later units of that plan build the gate on it.
   script gets a line, with neither part, only when no review call credits
   the operation. A handoff carries every such line, with its read and args.
   The operation's verdict and the exit code are unchanged.
+- **The receipt check holds an earlier hand-back's failing lines.** On a
+  hand-back that comes back, `--earlier-check <path>` reads the check the
+  earlier receipt pasted, saved under a `## Receipt check` heading, each line
+  from the start of its line. Each operation whose line there was
+  bound-but-unused, attempted-failed, no evidence or itself moved off failing,
+  and that now reads `not reached`, `by fallback` or `unavailable`, or is no
+  longer in the bindings, prints one line in place of its usual one,
+  `<table/op>: moved off failing: was <earlier state>, now <the usual line's
+  tail>`, and fails the check, whatever `--not-run` says. One still failing
+  keeps its usual line; one now `used` passes. The header names the file and
+  how many failing lines it read, and the summary counts the moved ones. A
+  file that is missing or holds no operation line under its heading, the
+  flag given twice, or a path holding a line break exits 2. `--handoff` is
+  unchanged: it carries only `used` lines, so a restart's handoff never
+  triggers this.
 
 ## The merge gate
 
