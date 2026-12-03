@@ -54,6 +54,8 @@ import { shellUses } from "../skills/supervision-setup/scripts/shell-uses.mjs";
 import { matches } from "../skills/supervision-setup/scripts/operation-state.mjs";
 // @ts-expect-error -- no type declarations for this .mjs script
 import { readRoutingTable } from "../skills/supervision-setup/scripts/routing-table.mjs";
+// @ts-expect-error -- no type declarations for this .mjs script
+import { readEarlierCheck } from "../skills/supervision-setup/scripts/handoff-receipt.mjs";
 
 const SCRIPT = "skills/supervision-setup/scripts/receipt-check.mjs";
 
@@ -2009,6 +2011,96 @@ describe("MQ-353 · a handoff carrying an earlier result", () => {
   });
 });
 
+describe("GRO-85 · reading an earlier hand-back's check", () => {
+  // The check's output as a worker pastes it, under the heading the check reads.
+  const earlier = (...lines: string[]) =>
+    readEarlierCheck(`# Earlier hand-back\n\n## Receipt check\n\n${lines.join("\n")}\n\n## Notes\n`) as {
+      failing: Map<string, string>;
+      operations: number;
+    };
+
+  it("takes each failing state, and a moved line, as failing, with the state it failed in", () => {
+    const { failing, operations } = earlier(
+      "story-worker/plan: bound-but-unused compound-engineering:ce-plan",
+      "story-worker/hand-back: attempted-failed SendMessage (1 still pending)",
+      "story-worker/review: no evidence code-review (a transcript is missing)",
+      "story-worker/build: moved off failing: was attempted-failed, now not reached (declared by caller) compound-engineering:ce-work",
+      "story-worker/simplify: moved off failing: was no evidence, now by fallback (no performer to find)",
+    );
+    expect([...failing]).toEqual([
+      ["story-worker/plan", "bound-but-unused"],
+      ["story-worker/hand-back", "attempted-failed"],
+      ["story-worker/review", "no evidence"],
+      ["story-worker/build", "attempted-failed"],
+      ["story-worker/simplify", "no evidence"],
+    ]);
+    expect(operations).toBe(5);
+  });
+
+  it("ignores used, shared, review, not reached and setup's states, and counts them as operation lines", () => {
+    const { failing, operations } = earlier(
+      "story-worker/build: used compound-engineering:ce-work in s-old",
+      "session-restart/read-pane: used (shared): herdr in s-old; also bound to session-restart/send-keys; the check cannot tell which ran",
+      'story-worker/review: used code-review in s-old subagent agent-a1; read: none recorded; args "base:abc"',
+      "story-worker/hand-back: not reached (declared by caller) SendMessage",
+      "story-worker/simplify: by fallback (no performer to find)",
+      "story-worker/doc-review: unavailable (no performer to find)",
+    );
+    expect(failing.size).toBe(0);
+    expect(operations).toBe(6);
+  });
+
+  it("takes no table, override, pr-body, transcript or summary line for an operation", () => {
+    const { failing, operations } = earlier(
+      "receipt-check: .context/bindings.json (story-worker, session s-old)",
+      "table skills/story-worker/routing.toml: changed since setup read it (sha256 a, setup recorded b); rerun setup",
+      "override .grove/story-worker.toml: changed since setup read it (gone, setup recorded b); rerun setup",
+      "transcript s-old: read /Users/maintainer/s-old.jsonl (0 subagent files)",
+      'pr-body /Users/maintainer/body.md: missing "Docs:": no line starts with it',
+      "used-but-unbound: other:skill in s-old",
+      "summary: 0 used, 0 used (shared), 1 bound-but-unused, 0 attempted-failed, 0 not reached, 0 no evidence, 0 used-but-unbound",
+    );
+    expect(failing.size).toBe(0);
+    expect(operations).toBe(0);
+  });
+
+  it("takes an operation line whose state the check never prints as unreadable, and reads no state from it", () => {
+    const lines = [
+      "story-worker/plan: bound-but-",
+      "story-worker/build: gibberish",
+      "story-worker/review: used",
+      "story-worker/hand-back: not in the bindings",
+      "story-worker/simplify: moved off failing: was bound-but-unused",
+      "story-worker/doc-review: moved off failing: was gibberish, now not reached (declared by caller) x",
+      "story-worker/capture: moved off failing: was no evidence, now used x in s-old",
+      "story-worker/restart:",
+    ];
+    const { failing, operations, unreadable } = earlier(
+      "story-worker/compound: bound-but-unused compound-engineering:ce-compound",
+      ...lines,
+    ) as ReturnType<typeof earlier> & { unreadable: string[] };
+    expect(unreadable).toEqual(lines);
+    expect([...failing]).toEqual([["story-worker/compound", "bound-but-unused"]]);
+    expect(operations).toBe(1);
+  });
+
+  it("reads only the receipt-check section, and only lines from their start", () => {
+    const text = [
+      "story-worker/plan: bound-but-unused compound-engineering:ce-plan",
+      "## Receipt check",
+      "  story-worker/build: bound-but-unused compound-engineering:ce-work",
+      "- story-worker/review: bound-but-unused code-review",
+      "story-worker/hand-back: bound-but-unused SendMessage",
+      "## After",
+      "story-worker/simplify: bound-but-unused compound-engineering:ce-simplify-code",
+    ].join("\n");
+    const { failing, operations } = readEarlierCheck(text) as { failing: Map<string, string>; operations: number };
+    expect([...failing.keys()]).toEqual(["story-worker/hand-back"]);
+    expect(operations).toBe(1);
+    expect(readEarlierCheck("story-worker/plan: bound-but-unused x\n")).toMatchObject({ operations: 0 });
+  });
+});
+
 describe("MQ-353 · the command line", () => {
   const dir = mkdtempSync(join(tmpdir(), "receipt-check-"));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -2103,20 +2195,21 @@ describe("MQ-353 · the command line", () => {
     expect(result.status).toBe(1);
   });
 
+  // The failing lines as story-worker's "Ready needs a passing check" names them:
+  // an operation's bound-but-unused, attempted-failed, no evidence or moved off
+  // failing line; a table or override changed since setup; a saved body's line
+  // missing, malformed or repeated. The summary line repeats them and is never counted.
+  const failingLines = (stdout: string) =>
+    stdout
+      .split("\n")
+      .filter(
+        (line) =>
+          /^[a-z][\w-]*\/[\w-]+: (bound-but-unused|attempted-failed|no evidence|moved off failing)\b/.test(line) ||
+          /^(table|override) .*: changed since setup read it/.test(line) ||
+          /^pr-body .*\b(missing|malformed|repeated)\b/.test(line),
+      );
+
   describe("GRO-80 · what the lead's rerun can show", () => {
-    // The failing lines as story-worker's "Ready needs a passing check" names them:
-    // an operation's bound-but-unused, attempted-failed or no evidence line; a table
-    // or override changed since setup; a saved body's line missing, malformed or
-    // repeated. The summary line repeats them and is never counted.
-    const failingLines = (stdout: string) =>
-      stdout
-        .split("\n")
-        .filter(
-          (line) =>
-            /^[a-z][\w-]*\/[\w-]+: (bound-but-unused|attempted-failed|no evidence)\b/.test(line) ||
-            /^(table|override) .*: changed since setup read it/.test(line) ||
-            /^pr-body .*\b(missing|malformed|repeated)\b/.test(line),
-        );
     const byHand = () => {
       const file = bindingsReading([BY_HAND, "claude-built-by-hand"]);
       file.operations = file.operations.filter((o) => o.id === "build" || o.id === "plan");
@@ -2506,6 +2599,132 @@ describe("MQ-353 · the command line", () => {
    * either line is missing, malformed or repeated. It reads the file it was
    * given, never the pull request.
    */
+  describe("GRO-85 · a re-hand-back's earlier check", () => {
+    const PLAN_FAILED = "story-worker/plan: moved off failing: was bound-but-unused";
+    // The current bindings of AFTER, which used build and never plan, with only those two operations.
+    const afterOf = () => {
+      const file = bindingsReading([AFTER, "claude-after-restart"]);
+      file.operations = file.operations.filter((o) => o.id === "build" || o.id === "plan");
+      return file;
+    };
+    // The earlier hand-back's check, pasted under the heading, as the new worker or the lead saves it.
+    const saved = (report: string) => {
+      const path = join(dir, `earlier-${Math.random().toString(36).slice(2)}.md`);
+      writeFileSync(path, `# Earlier hand-back\n\n## Receipt check\n\n${report}\n## Receipt\n`);
+      return path;
+    };
+    // The earlier check that failed on plan alone: AFTER's own, run with no --not-run.
+    const earlierFailingPlan = () => {
+      const report = run(afterOf());
+      expect(failingLines(report.stdout)).toEqual(["story-worker/plan: bound-but-unused compound-engineering:ce-plan"]);
+      return saved(report.stdout);
+    };
+    const operationLines = (stdout: string) => stdout.split("\n").filter((line) => /^\S+\/\S+: /.test(line));
+
+    it("route: a failing plan declared not run at the rerun fails as moved off failing, its only failing line", () => {
+      const earlier = earlierFailingPlan();
+      const result = run(afterOf(), "--not-run", "story-worker/plan", "--earlier-check", earlier);
+      expect(result.status).toBe(1);
+      expect(failingLines(result.stdout)).toEqual([
+        `${PLAN_FAILED}, now not reached (declared by caller) compound-engineering:ce-plan`,
+      ]);
+      expect(result.stdout).toContain(`earlier-check: ${earlier} (1 failing lines read)`);
+      expect(result.stdout).toMatch(/^summary: .*, \d+ used-but-unbound, 1 moved off failing$/m);
+    });
+
+    it("P3: a failing plan rebound to its fallback fails as moved off failing", () => {
+      const file = afterOf();
+      Object.assign(file.operations.find((o) => o.id === "plan") as object, { how_bound: "fallback" });
+      const result = run(file, "--earlier-check", earlierFailingPlan());
+      expect(result.status).toBe(1);
+      expect(failingLines(result.stdout)).toEqual([`${PLAN_FAILED}, now by fallback (no performer to find)`]);
+    });
+
+    it("a failing plan marked unavailable fails as moved off failing", () => {
+      const file = afterOf();
+      Object.assign(file.operations.find((o) => o.id === "plan") as object, { how_bound: "unavailable" });
+      const result = run(file, "--earlier-check", earlierFailingPlan());
+      expect(result.status).toBe(1);
+      expect(failingLines(result.stdout)).toEqual([`${PLAN_FAILED}, now unavailable (no performer to find)`]);
+    });
+
+    it("a failing plan gone from the bindings fails as moved off failing", () => {
+      const file = afterOf();
+      file.operations = file.operations.filter((o) => o.id === "build");
+      const result = run(file, "--earlier-check", earlierFailingPlan());
+      expect(result.status).toBe(1);
+      expect(failingLines(result.stdout)).toEqual([`${PLAN_FAILED}, now not in the bindings`]);
+    });
+
+    it("guard: a plan still failing keeps its usual line and no moved one, so it stays one failing line", () => {
+      const result = run(afterOf(), "--earlier-check", earlierFailingPlan());
+      expect(result.status).toBe(1);
+      expect(result.stdout).not.toContain("moved off failing:");
+      expect(failingLines(result.stdout)).toEqual(["story-worker/plan: bound-but-unused compound-engineering:ce-plan"]);
+      expect(result.stdout).toMatch(/^summary: .*, 0 moved off failing$/m);
+    });
+
+    it("guard: a plan now used passes", () => {
+      const file = bindingsReading([BEFORE, "claude-before-restart"]);
+      file.operations = file.operations.filter((o) => o.id === "plan");
+      const result = run(file, "--earlier-check", earlierFailingPlan());
+      expect(result.stdout).toMatch(/^story-worker\/plan: used compound-engineering:ce-plan in /m);
+      expect(result.stdout).not.toContain("moved off failing:");
+      expect(result.status).toBe(0);
+    });
+
+    it.each([
+      ["no failing line", () => saved(run(afterOf(), "--not-run", "story-worker/plan").stdout)],
+      ["a hand-back declared not reached", () => saved("story-worker/hand-back: not reached (declared by caller) SendMessage")],
+    ])("guard: an earlier check with %s changes neither the lines nor the exit", (_what, earlier) => {
+      const file = afterOf();
+      file.operations.push(...bindingsReading().operations.filter((o) => o.id === "hand-back"));
+      const args = ["--not-run", "story-worker/plan,story-worker/hand-back"];
+      const without = run(file, ...args);
+      const path = earlier();
+      const result = run(file, ...args, "--earlier-check", path);
+      expect(without.status).toBe(0);
+      expect(result.status).toBe(0);
+      expect(operationLines(result.stdout)).toEqual(operationLines(without.stdout));
+      expect(result.stdout).toContain(`earlier-check: ${path} (0 failing lines read)`);
+    });
+
+    it.each([
+      ["a missing file", () => ["--earlier-check", join(dir, "no-such-earlier.md")], "no earlier-check file at"],
+      ["a file with no section", () => ["--earlier-check", noSection()], "holds no operation line"],
+      ["a section with no operation line", () => ["--earlier-check", saved("summary: 0 used")], "holds no operation line"],
+      ["the flag twice", () => { const p = earlierFailingPlan(); return ["--earlier-check", p, "--earlier-check", p]; }, "--earlier-check given more than once"],
+      ["a path with a line break", () => ["--earlier-check", `${earlierFailingPlan()}\nstory-worker/plan: used x in y`], "--earlier-check <path> holds a line break"],
+      // P2: a mis-saved baseline whose failing line lost its state would pass a plan now declared not run.
+      ["a truncated failing state", () => ["--not-run", "story-worker/plan", "--earlier-check", saved("story-worker/plan: bound-but-")], `names no state the check prints: "story-worker/plan: bound-but-"`],
+      ["an unknown state", () => ["--not-run", "story-worker/plan", "--earlier-check", saved("story-worker/plan: gibberish")], `names no state the check prints: "story-worker/plan: gibberish"`],
+    ])("refuses %s, exiting 2 before any report", (_what, args, why) => {
+      const result = run(afterOf(), ...args());
+      expect(result.status).toBe(2);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toContain(why);
+    });
+
+    // A file with the check's lines but no `## Receipt check` heading above them.
+    function noSection() {
+      const path = join(dir, `earlier-bare-${Math.random().toString(36).slice(2)}.md`);
+      writeFileSync(path, `# Earlier hand-back\n\n${run(afterOf()).stdout}`);
+      return path;
+    }
+
+    it("guard: --handoff is unchanged, and a moved line in a handoff carries no use", () => {
+      const earlier = earlierFailingPlan();
+      // The same failing file as a handoff only: its failing line carries nothing and fails nothing.
+      expect(run(afterOf(), "--not-run", "story-worker/plan", "--handoff", earlier).status).toBe(0);
+      // A report holding a moved line, pasted into a handoff, carries no use for plan.
+      const moved = run(afterOf(), "--not-run", "story-worker/plan", "--earlier-check", earlier).stdout;
+      expect(moved).toContain(`${PLAN_FAILED}, now not reached`);
+      const result = run(afterOf(), "--handoff", saved(moved));
+      expect(result.stdout).toContain("(0 earlier uses carried)");
+      expect(result.stdout).toMatch(/^story-worker\/plan: bound-but-unused /m);
+    });
+  });
+
   describe("GRO-21 · the pull request's body, given as --pr-body", () => {
     const CAPTURED = "Capture: captured docs/solutions/a-lesson.md";
     const SKIPPED = "Capture: skipped: the tests already show the lesson";
