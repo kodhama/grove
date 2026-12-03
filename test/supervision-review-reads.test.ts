@@ -18,7 +18,7 @@
  * Plan: docs/plans/2026-11-08-kod-44-merge-gate-plan.md, U1 and KTD3.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { basename, dirname, join } from "node:path";
@@ -1248,6 +1248,17 @@ describe("the read command against a git checkout", () => {
   });
 });
 
+/** Whether the temp filesystem finds a file by a name in another case, as macOS's default volume does. */
+const CASE_INSENSITIVE_TMP = (() => {
+  const dir = mkdtempSync(join(tmpdir(), "review-reads-case-"));
+  try {
+    writeFileSync(join(dir, "probe"), "");
+    return existsSync(join(dir, "PROBE"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+})();
+
 /** A folder holding a skill's SKILL.md, with the folder above it; paths as made, not resolved. */
 function skillFolder() {
   const root = tempDir("review-reads-skill-");
@@ -1320,6 +1331,15 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["a line with an unclosed quote", () => ({ before: [codexCommand("echo \"abc")] })],
     ["a word the shell expands", () => ({ before: [codexCommand("touch $HOME/x")] })],
     ["a write before the read command", ({ file }) => ({ before: [codexCommand(`echo x >> ${file}`), command(READ, labelled())] })],
+    ["a heredoc into bash", ({ file }) => ({ before: [codexCommand(`bash <<EOF\nprintf x > ${file}\nEOF`)] })],
+    ["a quoted heredoc into python3 -", ({ file }) => ({ before: [codexCommand(`python3 - <<'EOF'\nopen("${file}", "w").write("x")\nEOF`)] })],
+    ["a heredoc into an interpreter the gate does not list", ({ file }) => ({ before: [codexCommand(`perl <<'EOF'\nopen(F, ">${file}");\nEOF`)] })],
+    ["xargs running sed -i", () => ({ before: [codexCommand("cat /Users/maintainer/list | xargs sed -i '' 's/a/b/'")] })],
+    ["an interpreter fed on stdin", () => ({ before: [codexCommand("cat /Users/maintainer/x.py | python3")] })],
+    ["a redirect after a subshell", ({ file }) => ({ before: [codexCommand(`(cat /dev/null) > ${file}`)] })],
+    ["a redirect after a brace group", ({ file }) => ({ before: [codexCommand(`{ printf forged; } > ${file}`)] })],
+    ["a zsh anonymous function", ({ file }) => ({ before: [codexCommand(`() { printf x > ${file}; }`)] })],
+    ["a line that yields no command", () => ({ before: [codexCommand("a=1")] })],
   ])("void: %s", (_what, make) => {
     expect(written(make)).toBe(true);
   });
@@ -1327,11 +1347,13 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
   it.each<[string, Parameters<typeof written>[0]]>([
     ["sed -n over a line range", () => ({})],
     ["cat piped to grep", ({ file }) => ({ before: [codexCommand(`cat ${file} | grep x`)] })],
-    ["rg and wc", ({ file }) => ({ before: [codexCommand(`rg x ${file} && wc -l ${file}`)] })],
+    ["rg --no-config and wc", ({ file }) => ({ before: [codexCommand(`rg --no-config x ${file} && wc -l ${file}`)] })],
     ["ls on the folder", ({ dir }) => ({ before: [codexCommand(`ls ${dir}`)] })],
     ["a write to another file", ({ dir }) => ({ before: [codexCommand(`sed -i '' 's/a/b/' ${join(dir, "other.md")}`)] })],
     ["a FileChange on another file", () => ({ before: [fileChange({ "/Users/maintainer/x.md": { type: "update", unified_diff: "", move_path: null } })] })],
     ["a write after the use", ({ file }) => ({ after: [codexCommand(`sed -i '' 's/a/b/' ${file}`), fileChange({ [file]: { type: "update", unified_diff: "", move_path: null } })] })],
+    ["a heredoc into cat, which only prints it", ({ file }) => ({ before: [codexCommand(`cat <<'EOF'\nprintf x > ${file}\nEOF`)] })],
+    ["a line that is only a comment", () => ({ before: [codexCommand("# nothing runs")] })],
   ])("not void: %s", (_what, make) => {
     expect(written(make)).toBe(false);
   });
@@ -1339,9 +1361,15 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
   it.each([
     ["sed -n with a w command", "sed -n 'w /Users/maintainer/out' FILE"],
     ["sed -n with a bundled i", "sed -ni 's/a/b/' FILE"],
-    ["rg with --pre", "rg --pre /Users/maintainer/pre x FILE"],
+    ["rg with --pre", "rg --no-config --pre /Users/maintainer/pre x FILE"],
+    ["rg with --hostname-bin", "rg --no-config --hostname-bin /Users/maintainer/host x FILE"],
+    ["rg without --no-config, whose config file may add --pre", "rg x FILE"],
   ])("a read-only command that can write is not exempt: %s", (_what, line) => {
     expect(written(({ file }) => ({ before: [codexCommand(line.replace("FILE", file))] }))).toBe(true);
+  });
+
+  it.skipIf(!CASE_INSENSITIVE_TMP)("void on a case-insensitive filesystem: sed -i on the file named in another case", () => {
+    expect(written(({ dir }) => ({ before: [codexCommand(`sed -i '' 's/a/b/' ${join(dir, "skill.md")}`)] }))).toBe(true);
   });
 });
 

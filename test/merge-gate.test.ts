@@ -90,6 +90,17 @@ function scratch(prefix: string) {
   return dir;
 }
 
+/** Whether the temp filesystem finds a file by a name in another case, as macOS's default volume does. */
+function caseInsensitiveTmp() {
+  const dir = mkdtempSync(join(tmpdir(), "merge-gate-case-"));
+  try {
+    writeFileSync(join(dir, "probe"), "");
+    return existsSync(join(dir, "PROBE"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 /** A synthetic session id, unique within the run. */
 function nextSession() {
   sessionCount += 1;
@@ -1517,6 +1528,18 @@ describe("review coverage", () => {
       symlinkSync(plugin, link);
       const rollout = codexReviewRollout(repo, a, join(link, "skills", "ce-code-review", "SKILL.md"));
       const r = await coverageGate(repo, a, repo.base, [bindingsFile("worker", [reviewSession([])], { source: join(plugin, under) })], ["--codex-rollout", rollout]);
+      expect(r.stdout).toContain(`review: fail no creditable full review of ${a} (1 review calls, none credited: base not named)\n`);
+    });
+
+  it.skipIf(!caseInsensitiveTmp()).each([["the read's path", true], ["the binding's source", false]])(
+    "F11: on a case-insensitive filesystem, a Codex read of the bound performer's SKILL.md with %s in another case is trusted and fails later at base not named",
+    async (_what, readMiscased) => {
+      const repo = repository();
+      const a = grow(repo, 5);
+      const { plugin, file } = pluginFolder();
+      const miscased = (path: string) => join(dirname(path), basename(path).toUpperCase());
+      const rollout = codexReviewRollout(repo, a, readMiscased ? join(miscased(plugin), "skills", "ce-code-review", "SKILL.md") : file);
+      const r = await coverageGate(repo, a, repo.base, [bindingsFile("worker", [reviewSession([])], { source: readMiscased ? plugin : miscased(plugin) })], ["--codex-rollout", rollout]);
       expect(r.stdout).toContain(`review: fail no creditable full review of ${a} (1 review calls, none credited: base not named)\n`);
     });
 

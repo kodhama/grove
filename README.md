@@ -404,8 +404,10 @@ also have surrounding quotes.
   `base not named`. Before that, it fails `skill file written before its
   use` when any record of its thread, up to the use, may have written the
   SKILL.md it read (a patch or command naming it, other than a read-only `cat`, `head`,
-  `tail`, `grep`, `rg`, `wc`, `ls` or `sed -n` line range, or a command the
-  gate cannot read), and `skill file not the bound performer's` unless that
+  `tail`, `grep`, `rg --no-config`, `wc`, `ls` or `sed -n` line range; a
+  command the gate cannot read; or one that runs text it cannot see: a
+  heredoc's, `xargs`, or an interpreter given `-` or no script), and
+  `skill file not the bound performer's` unless that
   file is the bound skill's SKILL.md in the folder its binding's `source` names.
   With no full review the line is
   `fail no creditable full review of <head> (<n> review calls, none credited: <reason>, ...)`.

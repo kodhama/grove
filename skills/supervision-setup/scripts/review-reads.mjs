@@ -124,7 +124,7 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { basename, isAbsolute, resolve } from "node:path";
 import { codexChildren, codexItem, codexShellLine, commandCwd, commandOutput, commandUses, resolvedFile, ROLLOUT_NAME, timeOf } from "./codex-uses.mjs";
-import { shellCommands } from "./shell-uses.mjs";
+import { INTERPRETERS, shellCommands } from "./shell-uses.mjs";
 import {
   childName,
   claudeContext,
@@ -301,11 +301,39 @@ function sedPrints(words) {
   return quiet && used.length > 0 && used.every((script) => SED_PRINTS.test(script));
 }
 
-/** Whether a command only reads: on the allowlist, with no redirecting word, `rg` without `--pre`, `sed` printing line ranges. */
+/**
+ * Whether a command only reads: on the allowlist, with no redirecting word;
+ * `rg` with `--no-config`, since a config file can add options, and with
+ * neither `--pre` nor `--hostname-bin`, which run a program; `sed` printing
+ * line ranges.
+ */
 function readsOnly([name, ...rest]) {
   if (rest.some((word) => word.includes(">"))) return false;
-  if (name === "rg") return !rest.some((word) => word.startsWith("--pre"));
+  if (name === "rg") return rest.includes("--no-config") && !rest.some((word) => word.startsWith("--pre") || word.startsWith("--hostname-bin"));
   return READ_ONLY.has(name) || (name === "sed" && sedPrints(rest));
+}
+
+/** A redirect word: `<`, `>`, `2>`, `&>`, `<<<` and the like, with its target attached or not. */
+const REDIRECT = /^(?:\d*|&)[<>]/;
+
+/**
+ * Whether a command takes text the scan cannot see (F11): a heredoc on its
+ * line or a here-string, given as its input; `xargs`, which runs commands
+ * built from its input; or an interpreter given `-` or no script, which runs
+ * its input. An interpreter's first word that is neither an option nor a
+ * redirect, with its target, is its script, or the code given to `-c` or
+ * `-e`, which the scan sees.
+ */
+function takesHiddenText([name, ...rest], heredoc) {
+  if (heredoc || rest.some((word) => word.startsWith("<<")) || basename(name) === "xargs") return true;
+  if (!INTERPRETERS.has(basename(name))) return false;
+  for (let i = 0; i < rest.length; i += 1) {
+    if (rest[i] === "-") return true;
+    if (REDIRECT.test(rest[i])) {
+      if (/^(?:\d*|&)[<>&|]+$/.test(rest[i])) i += 1;
+    } else if (!rest[i].startsWith("-")) return false;
+  }
+  return true;
 }
 
 /**
@@ -324,8 +352,9 @@ function namesFile(path, cwd, file) {
  * Whether one Codex record may have written `file` (F11), failing closed:
  * a patch item naming it; a patch call naming it or naming no file; a
  * `write_stdin` call, which types into a command the gate cannot see; a
- * shell line it cannot close; or a command off the read-only list with a
- * word that names it, or that the shell would expand.
+ * shell line it cannot read whole (`shellCommands`'s `closed`); or a command
+ * off the read-only list that takes text the scan cannot see, or with a word
+ * that names the file or that the shell would expand.
  */
 function writes(record, file) {
   const item = codexItem(record);
@@ -335,9 +364,9 @@ function writes(record, file) {
     return changes.some(([path, change]) => [path, change?.move_path].some((named) => namesFile(named, cwd, file)));
   }
   if (item?.type === "CommandExecution") {
-    const { commands, closed } = shellCommands(codexShellLine(item.command));
-    return !closed || commands.some((words) => !readsOnly(words) && words.some((word) => EXPANDS.test(word)
-      || [word, ...word.split(/[<>|&]+/)].some((part) => namesFile(part, cwd, file))));
+    const { commands, closed, heredoc } = shellCommands(codexShellLine(item.command));
+    return !closed || commands.some((words) => !readsOnly(words) && (takesHiddenText(words, heredoc) || words.some((word) => EXPANDS.test(word)
+      || [word, ...word.split(/[<>|&]+/)].some((part) => namesFile(part, cwd, file)))));
   }
   const call = record?.type === "response_item" ? record.payload : null;
   if (call?.name === "write_stdin") return true;

@@ -99,8 +99,11 @@ function readReceipt(path) {
 
 /** `read` of a path, or null when it throws. */
 const orNull = (read) => (path) => { try { return read(path); } catch { return null; } };
-/** A path through symbolic links, or null when it cannot be resolved. */
-const realOrNull = orNull(realpathSync);
+/**
+ * A path through symbolic links, in the case the filesystem stores it, as
+ * `resolvedFile` gives a read's, or null when it cannot be resolved.
+ */
+const realOrNull = orNull(realpathSync.native);
 /** A file's bytes, or null when it cannot be read. */
 const bytesOrNull = orNull(readFileSync);
 

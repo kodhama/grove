@@ -121,14 +121,16 @@ export function commandCwd(item) {
 
 /**
  * A path a command names, resolved against its working folder and then
- * through symbolic links where it exists; null when it is relative and the
- * command has no working folder.
+ * through symbolic links where it exists, in the case the filesystem stores
+ * it (`realpathSync.native`), so a name typed in another case on a
+ * case-insensitive volume gives the same path; null when it is relative and
+ * the command has no working folder.
  */
 export function resolvedFile(path, cwd) {
   if (!isAbsolute(path) && cwd === null) return null;
   const resolved = resolve(cwd ?? "/", path);
   try {
-    return realpathSync(resolved);
+    return realpathSync.native(resolved);
   } catch {
     return resolved;
   }
