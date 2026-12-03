@@ -90,6 +90,17 @@ function scratch(prefix: string) {
   return dir;
 }
 
+/** Whether the temp filesystem finds a file by a name in another case, as macOS's default volume does. */
+function caseInsensitiveTmp() {
+  const dir = mkdtempSync(join(tmpdir(), "merge-gate-case-"));
+  try {
+    writeFileSync(join(dir, "probe"), "");
+    return existsSync(join(dir, "PROBE"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 /** A synthetic session id, unique within the run. */
 function nextSession() {
   sessionCount += 1;
@@ -129,15 +140,15 @@ function reviewSession(reviewers: Reviewer[], id = nextSession()): Listed {
 }
 
 /** A worker's or a lead's bindings file listing these transcripts, its review bound to `review` (the review skill) unless by fallback. */
-function bindingsFile(role: "worker" | "lead", transcripts: Listed[], { fallback = false, table, review = REVIEW_SKILL }: { fallback?: boolean; table?: string; review?: string } = {}) {
+function bindingsFile(role: "worker" | "lead", transcripts: Listed[], { fallback = false, table, review = REVIEW_SKILL, source = "plugin fixture" }: { fallback?: boolean; table?: string; review?: string; source?: string } = {}) {
   const skill = role === "lead" ? "project-lead" : "story-worker";
-  const op = (id: string, native: string | null, suggested: string[]) => ({
+  const op = (id: string, native: string | null, suggested: string[], from = "plugin fixture") => ({
     table: skill, id, required: false, suggested, suggested_by: "skill", how_bound: native ? "check" : "fallback",
-    kind: native ? "skill" : "instructions", native_id: native, source: native ? "plugin fixture" : null, invoke: "fixture", evidence: "fixture",
+    kind: native ? "skill" : "instructions", native_id: native, source: native ? from : null, invoke: "fixture", evidence: "fixture",
   });
   const operations = role === "lead"
-    ? [op("review-before-merge", review, ["ce-code-review"])]
-    : [op("review", fallback ? null : review, ["ce-code-review", "code-review"]), op("doc-review", "compound-engineering:ce-doc-review", ["ce-doc-review"])];
+    ? [op("review-before-merge", review, ["ce-code-review"], source)]
+    : [op("review", fallback ? null : review, ["ce-code-review", "code-review"], source), op("doc-review", "compound-engineering:ce-doc-review", ["ce-doc-review"])];
   const path = join(scratch("merge-gate-bindings-"), "bindings.json");
   writeFileSync(path, JSON.stringify({ skill, session: "fixture", table: { path: table ?? (role === "lead" ? LEAD_TABLE : WORKER_TABLE) }, transcripts, operations }));
   return path;
@@ -1468,28 +1479,82 @@ describe("review coverage", () => {
     expect(r.stdout).toContain("coverage: fail no full review to start from\n");
   });
 
-  it("a --codex-rollout run from the merge-base, with no other review, fails R3", async () => {
-    const repo = repository();
-    const a = grow(repo, 5);
+  /** A plugin folder holding the review skill's SKILL.md: `{ plugin, file }`, as made, not resolved. */
+  function pluginFolder() {
+    const plugin = join(scratch("merge-gate-plugin-"), "compound-engineering");
+    mkdirSync(join(plugin, "skills", "ce-code-review"), { recursive: true });
+    const file = join(plugin, "skills", "ce-code-review", "SKILL.md");
+    writeFileSync(file, "---\nname: ce-code-review\n---\n");
+    return { plugin, file };
+  }
+
+  /** A `--codex-rollout` run that reads `a` from the merge-base, then reads the review skill from `skillFile`. */
+  function codexReviewRollout(repo: ReturnType<typeof repository>, a: string, skillFile: string) {
     const day = join(scratch("merge-gate-codex-"), "sessions", "2026", "11", "14");
     mkdirSync(day, { recursive: true });
     const id = "01a40000-0000-7000-8000-0000000000f1";
     const item = (line: string, stdout: string, skill?: string) => ({ type: "event_msg", timestamp: "2026-11-14T11:00:00.000Z", payload: { type: "item_completed", item: {
       type: "CommandExecution", id: `cmd-${skill ?? "read"}`, command: ["/bin/zsh", "-lc", line],
-      parsed_cmd: [skill ? { type: "read", cmd: line, name: "SKILL.md", path: `/Users/maintainer/.codex/skills/${skill}/SKILL.md` } : { type: "unknown", cmd: line }],
+      parsed_cmd: [skill ? { type: "read", cmd: line, name: "SKILL.md", path: skillFile } : { type: "unknown", cmd: line }],
       status: "completed", exit_code: 0, stdout, stderr: "" } } });
     const records = [
       { type: "session_meta", payload: { id, source: "exec" } },
       { type: "event_msg", timestamp: "2026-11-14T11:00:00.000Z", payload: { type: "task_started" } },
       item(`node ${READ_SCRIPT} --checkout /Users/maintainer/work/repo --from ${repo.base}`, `head ${a}\nstatus 0\nbase ${repo.base}\n`),
-      item("sed -n '1,200p' /Users/maintainer/.codex/skills/ce-code-review/SKILL.md", "---\nname: ce-code-review\n---\n", "ce-code-review"),
+      item(`sed -n '1,200p' ${skillFile}`, "---\nname: ce-code-review\n---\n", "ce-code-review"),
     ].map((record, ordinal) => ({ ...record, ordinal }));
     const rollout = join(day, `rollout-2026-11-14T11-00-00-${id}.jsonl`);
     writeFileSync(rollout, records.map((record) => JSON.stringify(record)).join("\n") + "\n");
-    const r = await coverageGate(repo, a, repo.base, [worker()], ["--codex-rollout", rollout]);
+    return rollout;
+  }
+
+  it("a --codex-rollout run from the merge-base, with no other review, fails R3", async () => {
+    const repo = repository();
+    const a = grow(repo, 5);
+    const { plugin, file } = pluginFolder();
+    const rollout = codexReviewRollout(repo, a, file);
+    const r = await coverageGate(repo, a, repo.base, [bindingsFile("worker", [reviewSession([])], { source: plugin })], ["--codex-rollout", rollout]);
     expect(r.code).toBe(1);
     expect(r.stdout).toContain(`review: fail no creditable full review of ${a} (1 review calls, none credited: base not named)\n`);
   });
+
+  it.each([["the plugin folder", ""], ["the skill's own folder", "skills/ce-code-review"]])(
+    "F11: a Codex read of the bound performer's SKILL.md through a link, with the binding's source %s, is trusted and fails later at base not named",
+    async (_what, under) => {
+      const repo = repository();
+      const a = grow(repo, 5);
+      const { plugin } = pluginFolder();
+      const link = join(scratch("merge-gate-link-"), "plugin");
+      symlinkSync(plugin, link);
+      const rollout = codexReviewRollout(repo, a, join(link, "skills", "ce-code-review", "SKILL.md"));
+      const r = await coverageGate(repo, a, repo.base, [bindingsFile("worker", [reviewSession([])], { source: join(plugin, under) })], ["--codex-rollout", rollout]);
+      expect(r.stdout).toContain(`review: fail no creditable full review of ${a} (1 review calls, none credited: base not named)\n`);
+    });
+
+  it.skipIf(!caseInsensitiveTmp()).each([["the read's path", true], ["the binding's source", false]])(
+    "F11: on a case-insensitive filesystem, a Codex read of the bound performer's SKILL.md with %s in another case is trusted and fails later at base not named",
+    async (_what, readMiscased) => {
+      const repo = repository();
+      const a = grow(repo, 5);
+      const { plugin, file } = pluginFolder();
+      const miscased = (path: string) => join(dirname(path), basename(path).toUpperCase());
+      const rollout = codexReviewRollout(repo, a, readMiscased ? join(miscased(plugin), "skills", "ce-code-review", "SKILL.md") : file);
+      const r = await coverageGate(repo, a, repo.base, [bindingsFile("worker", [reviewSession([])], { source: readMiscased ? plugin : miscased(plugin) })], ["--codex-rollout", rollout]);
+      expect(r.stdout).toContain(`review: fail no creditable full review of ${a} (1 review calls, none credited: base not named)\n`);
+    });
+
+  it.each([["a byte-equal copy outside the bound folder", true], ["a binding whose source is free text", false]])(
+    "F11: a Codex read of %s is not the bound performer's", async (_what, copied) => {
+      const repo = repository();
+      const a = grow(repo, 5);
+      const { plugin, file } = pluginFolder();
+      const copy = join(scratch("merge-gate-skill-copy-"), "ce-code-review", "SKILL.md");
+      mkdirSync(dirname(copy), { recursive: true });
+      cpSync(file, copy);
+      const rollout = codexReviewRollout(repo, a, copied ? copy : file);
+      const r = await coverageGate(repo, a, repo.base, [bindingsFile("worker", [reviewSession([])], copied ? { source: plugin } : {})], ["--codex-rollout", rollout]);
+      expect(r.stdout).toContain(`review: fail no creditable full review of ${a} (1 review calls, none credited: skill file not the bound performer's)\n`);
+    });
 
   it("a read by a review-read.mjs copied elsewhere fails", async () => {
     const repo = repository();
@@ -2648,6 +2713,18 @@ describe("review coverage decisions over records", () => {
     const decision = reviewCoverage([record({ head: a, base: repo.base, outcome: "failed", at: "2026-11-14T10:01:00.000Z" })], sources, { head: a, baseSha: repo.base, merge: repo.base });
     expect(decision.start).toBeNull();
     expect(decision.reasons).toEqual(["did not run"]);
+  });
+
+  it.each([
+    ["written before its use", { skillWritten: true }, "skill file written before its use"],
+    ["not the bound performer's", { skillFile: "/Users/maintainer/skills/ce-code-review/SKILL.md", skillTrusted: false }, "skill file not the bound performer's"],
+  ])("F11: a Codex record whose skill file was %s is not credited", (_what, change, reason) => {
+    const repo = repository();
+    const a = grow(repo, 5);
+    const sources = createGateSources({ checkout: repo.cwd, owner: "owner", repo: "repo", number: "44" });
+    const decision = reviewCoverage([record({ head: a, base: repo.base, at: "2026-11-14T10:01:00.000Z", ...change })], sources, { head: a, baseSha: repo.base, merge: repo.base });
+    expect(decision.start).toBeNull();
+    expect(decision.reasons).toEqual([reason]);
   });
 
   it("a doc-review record is not credited as a full review", () => {

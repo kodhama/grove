@@ -108,8 +108,8 @@ export const SHELL_OWN_ERROR = {
   claude: new RegExp(String.raw`^(?:\(eval\):${ZSH_OWN_ERROR}|${BASH_PARSE_ERROR})`, "m"),
   codex: new RegExp(String.raw`^zsh:${ZSH_OWN_ERROR}`, "m"),
 };
-/** Commands that run the script named after them. */
-const INTERPRETERS = new Set(["bash", "sh", "zsh", "node", "python", "python3"]);
+/** Commands that run the script named after them, or the one on their standard input when they name none. */
+export const INTERPRETERS = new Set(["bash", "sh", "zsh", "node", "python", "python3"]);
 /**
  * A file in a skill's own scripts folder, in a repo or a plugin cache. The
  * groups are the plugin's name, for a plugin cache only, and the skill's.
@@ -154,15 +154,20 @@ const HEREDOC_MARK = "\uE000";
  * it, which is as a double-quoted word would be, except that a `"` in the
  * body itself is text; inside a `$(` or backtick in it, quotes are quotes
  * again. A body whose `$(` or backtick never closes runs nothing, and hides
- * nothing after it.
+ * nothing after it. `lost` is the body's own, as `scan` gives it.
  */
 const heredocCommands = (body) => {
-  const { found, closed } = scan(body, true);
-  return closed ? found.slice(1) : [];
+  const { found, closed, lost } = scan(body, true);
+  return { commands: closed ? found.slice(1) : [], lost };
 };
 
 /**
- * A shell line's commands as text, read left to right. A heredoc's body is
+ * A shell line's commands as text, read left to right (`found`), and whether
+ * the line closed every quote and frame it opened (`closed`). Two more say
+ * what the caller cannot see in it: `lost`, a `>` in text read as no
+ * command's, as after a compound command in `(cat x) > f`, `{ printf x; } >
+ * f` or `done > f`, so the file it writes is named by no command; and
+ * `heredoc`, a heredoc that feeds text to a command. A heredoc's body is
  * read on its own, where it stood: an unquoted one's for the commands it
  * expands, any other's dropped; a `<<<` here-string is no heredoc.
  * Outside quotes `&&`, `||`, `;`, `|&`, a `|` or `&` that is not part of a
@@ -224,7 +229,7 @@ const heredocCommands = (body) => {
  * called.
  */
 function commandTexts(line) {
-  return scan(line).found;
+  return scan(line);
 }
 
 /**
@@ -237,12 +242,14 @@ function commandTexts(line) {
  * bash runs the body to the end of the input, and fails inside a compound,
  * so that body is dropped with every line after it, and nothing in it is
  * read. An operator with no such line either, as in quotes or `$((1<<n))`,
- * is left as text, and the operators after it are still read.
+ * is left as text, and the operators after it are still read. `fed` says
+ * whether any operator was taken out.
  */
 function readHeredocs(line) {
   const lines = line.split("\n");
   const kept = [];
   const bodies = [];
+  let fed = false;
   for (let n = 0; n < lines.length; n++) {
     let text = lines[n];
     let next = n + 1;
@@ -255,23 +262,25 @@ function readHeredocs(line) {
       const runs = exact >= 0 && !escaped && !quoted;
       if (runs) bodies.push(lines.slice(next, end).join("\n"));
       marks.push({ at: operator.index, length: taken.length, mark: runs ? HEREDOC_MARK : "" });
+      fed = true;
       next = exact < 0 ? lines.length : end + 1;
     }
     for (const { at, length, mark } of marks.reverse()) text = text.slice(0, at) + mark + text.slice(at + length);
     kept.push(text);
     n = next - 1;
   }
-  return { text: kept.join("\n"), bodies };
+  return { text: kept.join("\n"), bodies, fed };
 }
 
 /**
  * A line's commands as text, and whether it closed every quote, `$(`,
- * backtick and `${` it opened. A heredoc's body is scanned as a line that
+ * backtick and `${` it opened, with `commandTexts`'s `lost` and `heredoc`. A heredoc's body is scanned as a line that
  * starts inside a double quote no `"` closes.
  */
 function scan(line, heredoc = false) {
-  const { text, bodies } = readHeredocs(line);
+  const { text, bodies, fed } = readHeredocs(line);
   const found = [""];
+  let lost = false;
   // A frame is the line itself, a `$(` or backtick (`at` its command's
   // index), or arithmetic (`at` null: its text belongs to no command).
   // `parens` holds each open `(`: a subshell's or a word's, such as an
@@ -397,7 +406,9 @@ function scan(line, heredoc = false) {
     const after = text[i + 1];
     const frame = frames.at(-1);
     if (char === HEREDOC_MARK) {
-      found.push(...heredocCommands(bodies.shift()));
+      const body = heredocCommands(bodies.shift());
+      found.push(...body.commands);
+      lost ||= body.lost;
       continue;
     }
     if (!quote && wordStart && frame.braces === 0 && frame.at !== null && !NOT_A_WORD.test(char)) {
@@ -515,11 +526,13 @@ function scan(line, heredoc = false) {
       } else if (char === "|" && after === "&") i++;
       next();
     } else {
+      // A `>` where the text belongs to no command redirects none the caller sees.
+      if (char === ">" && frame.skip) lost = true;
       add(char);
       wordStart = /\s/.test(char);
     }
   }
-  return { found, closed: frames.length === 1 && quote === (heredoc ? '"' : "") && frames[0].braces === 0 };
+  return { found, closed: frames.length === 1 && quote === (heredoc ? '"' : "") && frames[0].braces === 0, lost, heredoc: fed };
 }
 
 /**
@@ -562,9 +575,13 @@ function shellWords(part) {
  * skipped: `cd /repo && FOO=1 gh pr view` gives `cd /repo` and `gh pr view`.
  * A `(` or `)` around a command's first word is dropped. A command `env`
  * runs comes after it, past its options and settings: `env -u HOME X=1 gh pr
- * view` gives `env -u HOME X=1 gh pr view` and `gh pr view`.
+ * view` gives `env -u HOME X=1 gh pr view` and `gh pr view`. Returns them as
+ * `commands`, with `closed`, whether the caller can read the line whole: not
+ * when it leaves a quote or a frame open, when a `>` redirects no command
+ * (`lost`), or when it yields no command and is more than blanks and
+ * comments, as a zsh anonymous function, `() { … }`, is; and with `heredoc`.
  */
-function commands(line) {
+export function shellCommands(line) {
   const command = (words) => {
     const start = words.findIndex((word) => !SETTING.test(word));
     if (start < 0) return [];
@@ -577,9 +594,10 @@ function commands(line) {
     }
     return [[name, ...rest], ...(run < rest.length ? command(rest.slice(run)) : [])];
   };
-  return commandTexts(line)
-    .flatMap((part) => command(shellWords(part).filter(Boolean)))
-    .filter((words) => words.length > 0);
+  const { found, closed, lost, heredoc } = commandTexts(line);
+  const commands = found.flatMap((part) => command(shellWords(part).filter(Boolean))).filter((words) => words.length > 0);
+  const empty = commands.length === 0 && !/^(?:[ \t]*(?:#.*)?(?:\n|$))*$/.test(line);
+  return { commands, closed: closed && !lost && !empty, heredoc };
 }
 
 /**
@@ -587,7 +605,7 @@ function commands(line) {
  * a skill whose own script a command runs.
  */
 export function shellUses(line) {
-  return commands(line).flatMap(([first, second]) => {
+  return shellCommands(line).commands.flatMap(([first, second]) => {
     const script = INTERPRETERS.has(basename(first)) ? second : first;
     const skill = SKILL_SCRIPT.exec(script ?? "");
     const uses = [{ kind: "cli", name: first }];

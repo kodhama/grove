@@ -66,7 +66,9 @@
  * - on Codex, a skill use as `codex-uses.mjs` reads one: a command that
  *   reads `<skill>/SKILL.md`, with that read's outcome. A Codex skill takes
  *   no arguments, so `args` is null and `baseNamed` false; `model` is null,
- *   since its rollout's turn records are not read here;
+ *   since its rollout's turn records are not read here. It carries the file
+ *   read as `skillFile` and whether its thread may have written it by
+ *   then as `skillWritten` (F11);
  * - with `skills` given, only calls whose name after its last `:` matches
  *   one of theirs after its last `:`; with none, every skill call.
  *
@@ -120,8 +122,9 @@
  * docs/plans/2026-11-19-kod-44-u4b-s4-plan.md, KTD6 (the rollout tag).
  */
 import { readFileSync, realpathSync } from "node:fs";
-import { resolve } from "node:path";
-import { codexChildren, codexItem, codexShellLine, commandOutput, commandUses, timeOf } from "./codex-uses.mjs";
+import { basename, isAbsolute, resolve } from "node:path";
+import { codexChildren, codexItem, codexShellLine, commandCwd, commandOutput, commandUses, resolvedFile, ROLLOUT_NAME, timeOf } from "./codex-uses.mjs";
+import { INTERPRETERS, shellCommands } from "./shell-uses.mjs";
 import {
   childName,
   claudeContext,
@@ -274,17 +277,119 @@ function ownRecords({ recorded, first }, sidecar = null) {
   return recorded.filter((record) => record.ordinal >= start);
 }
 
+/** Commands that only read, when no word of theirs redirects (F11). */
+const READ_ONLY = new Set(["cat", "head", "tail", "grep", "wc", "ls"]);
+/** A `sed` script that only prints line ranges. */
+const SED_PRINTS = /^[0-9,$p;]+$/;
+/** A shell word the shell would expand, so the path it names is unknown. */
+const EXPANDS = /^~|[$`*?[{]/;
+/** A patch's file lines: the paths it adds, updates, deletes or moves to. */
+const PATCH_FILE = /^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm;
+
+/** Whether `sed` with these words only prints line ranges: `-n`, no other flag than `-E`, `-r` or `-e`, and print-only scripts. */
+function sedPrints(words) {
+  const scripts = [];
+  const plain = [];
+  let quiet = false;
+  for (let i = 0; i < words.length; i += 1) {
+    if (words[i] === "-n") quiet = true;
+    else if (words[i] === "-e") scripts.push(words[++i] ?? "");
+    else if (words[i].startsWith("-") && words[i] !== "-E" && words[i] !== "-r") return false;
+    else if (!words[i].startsWith("-")) plain.push(words[i]);
+  }
+  const used = scripts.length > 0 ? scripts : plain.slice(0, 1);
+  return quiet && used.length > 0 && used.every((script) => SED_PRINTS.test(script));
+}
+
+/**
+ * Whether a command only reads: on the allowlist, with no redirecting word;
+ * `rg` with `--no-config`, since a config file can add options, and with
+ * neither `--pre` nor `--hostname-bin`, which run a program; `sed` printing
+ * line ranges.
+ */
+function readsOnly([name, ...rest]) {
+  if (rest.some((word) => word.includes(">"))) return false;
+  if (name === "rg") return rest.includes("--no-config") && !rest.some((word) => word.startsWith("--pre") || word.startsWith("--hostname-bin"));
+  return READ_ONLY.has(name) || (name === "sed" && sedPrints(rest));
+}
+
+/** A redirect word: `<`, `>`, `2>`, `&>`, `<<<` and the like, with its target attached or not. */
+const REDIRECT = /^(?:\d*|&)[<>]/;
+
+/**
+ * Whether a command takes text the scan cannot see (F11): a heredoc on its
+ * line or a here-string, given as its input; `xargs`, which runs commands
+ * built from its input; or an interpreter given `-` or no script, which runs
+ * its input. An interpreter's first word that is neither an option nor a
+ * redirect, with its target, is its script, or the code given to `-c` or
+ * `-e`, which the scan sees.
+ */
+function takesHiddenText([name, ...rest], heredoc) {
+  if (heredoc || rest.some((word) => word.startsWith("<<")) || basename(name) === "xargs") return true;
+  if (!INTERPRETERS.has(basename(name))) return false;
+  for (let i = 0; i < rest.length; i += 1) {
+    if (rest[i] === "-") return true;
+    if (REDIRECT.test(rest[i])) {
+      if (/^(?:\d*|&)[<>&|]+$/.test(rest[i])) i += 1;
+    } else if (!rest[i].startsWith("-")) return false;
+  }
+  return true;
+}
+
+/**
+ * Whether a path names `file` or a folder above it, resolved against `cwd`;
+ * a relative one names it too when `file` ends with it, since a `cd` may
+ * have moved the shell.
+ */
+function namesFile(path, cwd, file) {
+  if (typeof path !== "string" || path === "" || file === null) return false;
+  const real = resolvedFile(path, cwd);
+  if (real !== null && (file === real || file.startsWith(real.endsWith("/") ? real : `${real}/`))) return true;
+  return !isAbsolute(path) && file.endsWith(`/${path}`);
+}
+
+/**
+ * Whether one Codex record may have written `file` (F11), failing closed:
+ * a patch item naming it; a patch call naming it or naming no file; a
+ * `write_stdin` call, which types into a command the gate cannot see; a
+ * shell line it cannot read whole (`shellCommands`'s `closed`); or a command
+ * off the read-only list that takes text the scan cannot see, or with a word
+ * that names the file or that the shell would expand.
+ */
+function writes(record, file) {
+  const item = codexItem(record);
+  const cwd = commandCwd(item);
+  if (item?.type === "FileChange") {
+    const changes = Object.entries(item.changes ?? {});
+    return changes.some(([path, change]) => [path, change?.move_path].some((named) => namesFile(named, cwd, file)));
+  }
+  if (item?.type === "CommandExecution") {
+    const { commands, closed, heredoc } = shellCommands(codexShellLine(item.command));
+    return !closed || commands.some((words) => !readsOnly(words) && (takesHiddenText(words, heredoc) || words.some((word) => EXPANDS.test(word)
+      || [word, ...word.split(/[<>|&]+/)].some((part) => namesFile(part, cwd, file)))));
+  }
+  const call = record?.type === "response_item" ? record.payload : null;
+  if (call?.name === "write_stdin") return true;
+  if (call?.name !== "apply_patch") return false;
+  const named = [call.input, call.arguments].filter((text) => typeof text === "string").join("\n").matchAll(PATCH_FILE);
+  const paths = [...named].map((line) => line[1].trim());
+  return paths.length === 0 || paths.some((path) => namesFile(path, null, file));
+}
+
 /**
  * The review calls in one transcript file, in order, each with the last
  * triple before it. A Claude Code call is paired with its result in the same
- * file. The caller has already removed any copied fork history.
+ * file. The caller has already removed any copied fork history. A Codex
+ * call is `skillWritten` when any of these records up to its own may have
+ * written its skill file: the window runs from the thread's first own
+ * record to the use.
  */
 function reviewsIn(recorded) {
   const results = claudeResults(recorded);
   const reviews = [];
   let triple = null;
   const pending = new Map();
-  for (const record of recorded) {
+  for (const [index, record] of recorded.entries()) {
     const at = timeOf(record);
     for (const call of claudeToolCalls(record)) {
       const input = call.input ?? {};
@@ -319,7 +424,8 @@ function reviewsIn(recorded) {
       if (read) triple = { ...read, read: args };
     }
     for (const use of commandUses(item).filter((found) => found.kind === "skill")) {
-      const review = { skill: use.name, args: null, model: null, at, outcome: use.outcome };
+      const review = { skill: use.name, args: null, model: null, at, outcome: use.outcome, skillFile: use.file,
+        skillWritten: recorded.slice(0, index + 1).some((other) => writes(other, use.file)) };
       reviews.push(reviewRecord(review, triple));
     }
   }
@@ -478,21 +584,19 @@ function threadsUnder(path, aliases) {
  * empty. A missing caller-named rollout has `session_id` null. Each record
  * carries `rollout`: whether its thread is a caller-named rollout or any
  * thread under one, however it was reached; each missing entry carries it
- * too, true for a missing caller-named rollout, and for a listed transcript
- * not found while a named rollout lost a thread, since what it is under
- * cannot be read (fail closed).
+ * too, true for a missing caller-named rollout. While a named rollout lost a
+ * thread, every Codex thread's record and every missing entry carry it,
+ * since what they are under cannot be read (fail closed).
  */
 export function readReviewReads(listed, { skills = null, rollouts = [] } = {}) {
   const reviews = [];
   const missing = [];
   const aliases = new Map();
-  const unread = new Set();
   const alias = (file) => aliases.set(realPath(file), [...(aliases.get(realPath(file)) ?? []), file]);
   for (const { session_id: sessionId, path } of listed) {
     const at = locate(path, sessionId);
     if (!at) {
       missing.push({ session_id: sessionId, path });
-      unread.add(sessionId);
       continue;
     }
     const found = walk(at, sessionId, sessionId, MAIN);
@@ -531,7 +635,8 @@ export function readReviewReads(listed, { skills = null, rollouts = [] } = {}) {
   const descent = rollouts.map((path) => threadsUnder(path, aliases));
   const tagged = new Set(descent.flatMap((found) => found.threads));
   const lost = new Set(descent.flatMap((found) => found.lost));
-  return { reviews: kept.map((review) => ({ ...review, rollout: tagged.has(review.thread) })),
-    missing: missing.map((entry) => ({ ...entry,
-      rollout: entry.session_id === null || lost.has(entry.session_id) || (unread.has(entry.session_id) && lost.size > 0) })) };
+  // A thread under a lost one cannot be placed: while any is lost, every Codex thread and missing entry is tagged.
+  const codex = (thread) => lost.size > 0 && ROLLOUT_NAME.test(basename(thread, ".jsonl"));
+  return { reviews: kept.map((review) => ({ ...review, rollout: tagged.has(review.thread) || codex(review.thread) })),
+    missing: missing.map((entry) => ({ ...entry, rollout: entry.session_id === null || lost.size > 0 })) };
 }
