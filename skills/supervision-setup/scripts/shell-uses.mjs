@@ -162,7 +162,8 @@ const heredocCommands = (body) => {
 };
 
 /**
- * A shell line's commands as text, read left to right. A heredoc's body is
+ * A shell line's commands as text, read left to right (`found`), and whether
+ * the line closed every quote and frame it opened (`closed`). A heredoc's body is
  * read on its own, where it stood: an unquoted one's for the commands it
  * expands, any other's dropped; a `<<<` here-string is no heredoc.
  * Outside quotes `&&`, `||`, `;`, `|&`, a `|` or `&` that is not part of a
@@ -224,7 +225,7 @@ const heredocCommands = (body) => {
  * called.
  */
 function commandTexts(line) {
-  return scan(line).found;
+  return scan(line);
 }
 
 /**
@@ -562,9 +563,11 @@ function shellWords(part) {
  * skipped: `cd /repo && FOO=1 gh pr view` gives `cd /repo` and `gh pr view`.
  * A `(` or `)` around a command's first word is dropped. A command `env`
  * runs comes after it, past its options and settings: `env -u HOME X=1 gh pr
- * view` gives `env -u HOME X=1 gh pr view` and `gh pr view`.
+ * view` gives `env -u HOME X=1 gh pr view` and `gh pr view`. Returns them as
+ * `commands`, with the scanner's `closed`: a line that leaves a quote or a
+ * frame open is one the caller cannot read whole.
  */
-function commands(line) {
+export function shellCommands(line) {
   const command = (words) => {
     const start = words.findIndex((word) => !SETTING.test(word));
     if (start < 0) return [];
@@ -577,9 +580,9 @@ function commands(line) {
     }
     return [[name, ...rest], ...(run < rest.length ? command(rest.slice(run)) : [])];
   };
-  return commandTexts(line)
-    .flatMap((part) => command(shellWords(part).filter(Boolean)))
-    .filter((words) => words.length > 0);
+  const { found, closed } = commandTexts(line);
+  const commands = found.flatMap((part) => command(shellWords(part).filter(Boolean))).filter((words) => words.length > 0);
+  return { commands, closed };
 }
 
 /**
@@ -587,7 +590,7 @@ function commands(line) {
  * a skill whose own script a command runs.
  */
 export function shellUses(line) {
-  return commands(line).flatMap(([first, second]) => {
+  return shellCommands(line).commands.flatMap(([first, second]) => {
     const script = INTERPRETERS.has(basename(first)) ? second : first;
     const skill = SKILL_SCRIPT.exec(script ?? "");
     const uses = [{ kind: "cli", name: first }];

@@ -145,6 +145,22 @@ function isBound(op) {
   return op.how_bound !== "fallback" && op.how_bound !== "unavailable" && typeof op.native_id === "string";
 }
 
+/** The bound review operation a performer name matches in one file, or none. */
+function boundOp(name, file) {
+  return file.operations.find((op) => isBound(op) && matches({ kind: "skill", native_id: op.native_id }, { kind: "skill", name }));
+}
+
+/**
+ * The SKILL.md files, by realpath, that a bound skill operation's `source`
+ * names when it is an absolute folder: the skill's own folder's, or the
+ * skill's in a plugin folder; none for any other `source`, which is free text.
+ */
+function skillFilesFor(op) {
+  if (op?.kind !== "skill" || typeof op.source !== "string" || !isAbsolute(op.source)) return new Set();
+  const own = [join(op.source, "SKILL.md"), join(op.source, "skills", unqualified(op.native_id), "SKILL.md")];
+  return new Set(own.map(realOrNull).filter(Boolean));
+}
+
 /**
  * The review operation a performer name matches in one file: a bound one by
  * its native id, as `matches` reads a skill call (a namespaced name must be
@@ -153,7 +169,7 @@ function isBound(op) {
  */
 function bindingFor(name, file) {
   const wanted = unqualified(name);
-  const bound = file.operations.find((op) => isBound(op) && matches({ kind: "skill", native_id: op.native_id }, { kind: "skill", name }));
+  const bound = boundOp(name, file);
   if (bound) return { op: bound.id, binding: "bound" };
   const fallback = file.operations.find((op) => op.how_bound === "fallback"
     && (op.suggested ?? []).some((suggested) => typeof suggested === "string" && unqualified(suggested) === wanted));
@@ -232,7 +248,9 @@ function carriedRecords(carried, covered, files, named) {
  * nothing (KTD8). A call any file reads as not fresh is not fresh in every
  * role (KTD8's 11-24 amendment), and one any file tags as under a named
  * rollout is tagged in every copy. A worker's copy of a lead's record is marked
- * `alsoLead`, which gets no patch-id credit, and `copy`.
+ * `alsoLead`, which gets no patch-id credit, and `copy`. A Codex record is
+ * `skillTrusted` when the SKILL.md it read is one its matched bound
+ * operation's `source` names, in every file of its role that keeps it.
  */
 function reviewEvidence(files, rollouts, carried) {
   const trusted = trustedScripts(files);
@@ -252,12 +270,14 @@ function reviewEvidence(files, rollouts, carried) {
       const match = bindingFor(review.skill, file);
       if (!match) continue;
       const old = kept.get(key);
-      kept.set(key, { role: file.role, review: old ? survivor(old.review, review) : review,
+      const skillTrusted = skillFilesFor(boundOp(review.skill, file)).has(review.skillFile) && (old?.skillTrusted ?? true);
+      kept.set(key, { role: file.role, review: old ? survivor(old.review, review) : review, skillTrusted,
         match: old && rank(old.match) <= rank(match) ? old.match : match });
     }
   }
-  const all = [...kept.values()].map(({ role, review, match }) =>
+  const all = [...kept.values()].map(({ role, review, match, skillTrusted }) =>
     ({ ...review, ...match, role, carried: false, trusted: isTrusted(review.read, trusted, own),
+      ...(review.skillFile === undefined ? {} : { skillTrusted }),
       ...(stale.has(reviewKey(review)) ? { fresh: false } : {}), ...(descends.has(reviewKey(review)) ? { rollout: true } : {}) }));
   const leads = new Set(all.filter((record) => record.role === "lead").map(reviewKey));
   const records = all.sort((a, b) => (a.role === "lead" ? 0 : 1) - (b.role === "lead" ? 0 : 1))

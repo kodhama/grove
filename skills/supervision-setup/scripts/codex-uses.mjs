@@ -11,7 +11,8 @@
  *
  *   { kind: "tool", name: "mcp__codex_apps__linear_save_comment", outcome: "failed" }
  *
- * - a skill: a command whose `parsed_cmd` reads `<skill>/SKILL.md`;
+ * - a skill: a command whose `parsed_cmd` reads `<skill>/SKILL.md`, carrying
+ *   that file, resolved through links, as `file`;
  * - a cli or a skill-script: what a command's shell line runs (`shell-uses.mjs`);
  * - a tool: a call by name, a namespaced one as `<namespace>.<name>`
  *   (`collaboration.spawn_agent`); an MCP call as `mcp__<server>__<tool>`;
@@ -66,8 +67,9 @@
  * Plan: docs/plans/2026-10-04-0734-feat-receipt-check-credits-calls-that-ran-plan.md,
  * KTD1, KTD2, KTD7 and U2.
  */
-import { globSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { globSync, realpathSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { SHELL_COULD_NOT_RUN, SHELL_OWN_ERROR, shellUses } from "./shell-uses.mjs";
 
 /** zsh's own error as the first thing a command's output holds. */
@@ -106,6 +108,32 @@ function startsWithOwnError(item) {
   return OWN_ERROR_FIRST.test(commandOutput(item));
 }
 
+/** A command's working folder: its `cwd`, a `file://` URL or a plain path; null when it has none. */
+export function commandCwd(item) {
+  const cwd = item?.cwd;
+  if (typeof cwd !== "string" || cwd === "") return null;
+  try {
+    return cwd.startsWith("file:") ? fileURLToPath(cwd) : cwd;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A path a command names, resolved against its working folder and then
+ * through symbolic links where it exists; null when it is relative and the
+ * command has no working folder.
+ */
+export function resolvedFile(path, cwd) {
+  if (!isAbsolute(path) && cwd === null) return null;
+  const resolved = resolve(cwd ?? "/", path);
+  try {
+    return realpathSync(resolved);
+  } catch {
+    return resolved;
+  }
+}
+
 /**
  * What one Codex command execution shows was used. A SKILL.md read carries
  * its own outcome: it shows the skill was loaded only when the command
@@ -117,7 +145,7 @@ export function commandUses(item) {
   const outcome = item.status === "completed" && !startsWithOwnError(item) ? "ran" : "failed";
   const reads = (Array.isArray(item.parsed_cmd) ? item.parsed_cmd : [])
     .filter((part) => part?.type === "read" && /\/SKILL\.md$/.test(part.path ?? ""))
-    .map((part) => ({ kind: "skill", name: basename(dirname(part.path)), outcome }));
+    .map((part) => ({ kind: "skill", name: basename(dirname(part.path)), outcome, file: resolvedFile(part.path, commandCwd(item)) }));
   return [...reads, ...shellUses(codexShellLine(item.command))];
 }
 

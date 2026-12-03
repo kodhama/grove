@@ -20,6 +20,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { pathToFileURL } from "node:url";
 import { basename, dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 // @ts-expect-error -- no type declarations for this .mjs script
@@ -59,6 +60,8 @@ type Review = {
   baseNamed: boolean | null;
   read: ReadArgs | null;
   rollout: boolean;
+  skillFile?: string | null;
+  skillWritten?: boolean;
 };
 type ReadArgs = { script: string; checkout: string; from: string };
 type Listed = { session_id: string; path: string };
@@ -637,6 +640,8 @@ describe("read records from a Codex rollout", () => {
         base: BASE,
         baseNamed: false,
         read: READ_ARGS,
+        skillFile: "/Users/maintainer/.codex/skills/ce-code-review/SKILL.md",
+        skillWritten: false,
         rollout: true,
       },
     ]);
@@ -1022,12 +1027,12 @@ describe("rollout descent: every thread under a caller-named rollout is tagged (
     expect(reviews.map((r) => [r.place, r.rollout])).toEqual([[`${ROLLOUT_ID} subagent ${z}`, true]]);
   });
 
-  it("a missing child is tagged as its named rollout's, whatever walk reports it; a missing child under none is not", () => {
+  it("a missing child is tagged as its named rollout's, whatever walk reports it; a missing child under none is not, unless a thread is lost", () => {
     const named = { id: CHILD_ID, records: [started(GRANDCHILD_ID)] };
     const path = codexHome([started(CHILD_ID), started(SECOND_ID)], null, named);
     const tags = (rollouts: string[]) => readReviewReads([{ session_id: ROLLOUT_ID, path }], { rollouts }).missing
       .map((m) => [m.session_id, m.rollout]);
-    expect(tags([childAt(path, CHILD_ID)])).toEqual([[SECOND_ID, false], [GRANDCHILD_ID, true]]);
+    expect(tags([childAt(path, CHILD_ID)])).toEqual([[SECOND_ID, true], [GRANDCHILD_ID, true]]);
     expect(tags([path])).toEqual([[SECOND_ID, true], [GRANDCHILD_ID, true]]);
     expect(tags([])).toEqual([[SECOND_ID, false], [GRANDCHILD_ID, false]]);
   });
@@ -1240,5 +1245,120 @@ describe("the read command against a git checkout", () => {
     expect(result.status).toBe(2);
     expect(result.stderr).toMatch(/review-read:/);
     expect(result.stdout).toBe("");
+  });
+});
+
+/** A folder holding a skill's SKILL.md, with the folder above it; paths as made, not resolved. */
+function skillFolder() {
+  const root = tempDir("review-reads-skill-");
+  const dir = join(root, "skills", "ce-code-review");
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, "SKILL.md");
+  writeFileSync(file, "---\nname: ce-code-review\n---\n");
+  return { root, dir, file };
+}
+
+/** A Codex `CommandExecution` record running `line` in `cwd`, which reads `read` as a SKILL.md when given. */
+function codexCommand(line: string, { read, cwd }: { read?: string; cwd?: string } = {}) {
+  const part = read ? { type: "read", cmd: line, name: "SKILL.md", path: read } : { type: "unknown", cmd: line };
+  const item = { type: "CommandExecution", id: `cmd-${Math.random().toString(36).slice(2)}`, command: ["/bin/zsh", "-lc", line],
+    ...(cwd === undefined ? {} : { cwd }), parsed_cmd: [part], status: "completed", exit_code: 0, stdout: "", stderr: "" };
+  return { type: "event_msg", timestamp: "2026-11-08T11:00:00.000Z", payload: { type: "item_completed", item } };
+}
+
+describe("the skill file a Codex review read (F11)", () => {
+  it("a Codex skill read by a relative path, through a linked folder, with a file:// cwd: skillFile is the real path; a Claude record has none", () => {
+    const { root, file } = skillFolder();
+    const link = join(tempDir("review-reads-link-"), "plugin");
+    symlinkSync(root, link);
+    const use = codexCommand("sed -n '1,200p' ce-code-review/SKILL.md", { read: "ce-code-review/SKILL.md", cwd: pathToFileURL(join(link, "skills")).href });
+    const [codex] = reviewsOf([], { rollouts: [rollout([use])] });
+    expect(codex?.skillFile).toBe(realpathSync(file));
+    const [claude] = reviewsOf(session([], reviewer(read(), review())));
+    expect(claude).not.toHaveProperty("skillFile");
+  });
+
+  it("a relative read with no cwd keeps no path; a read of a file that does not exist keeps the resolved path", () => {
+    const relative = codexCommand("cat ce-code-review/SKILL.md", { read: "ce-code-review/SKILL.md" });
+    const absent = codexCommand("cat /Users/maintainer/x/../skills/ce-code-review/SKILL.md", { read: "/Users/maintainer/x/../skills/ce-code-review/SKILL.md" });
+    expect(reviewsOf([], { rollouts: [rollout([relative])] })[0]?.skillFile).toBeNull();
+    expect(reviewsOf([], { rollouts: [rollout([absent])] })[0]?.skillFile).toBe("/Users/maintainer/skills/ce-code-review/SKILL.md");
+  });
+});
+
+/** A response item: a call, as a Codex rollout records one. */
+const call = (payload: Record<string, unknown>) => ({ type: "response_item", timestamp: "2026-11-08T11:00:00.000Z", payload });
+/** A Codex `FileChange` record over these changes, keyed by path. */
+const fileChange = (changes: Record<string, unknown>) => ({ type: "event_msg", timestamp: "2026-11-08T11:00:00.000Z",
+  payload: { type: "item_completed", item: { type: "FileChange", id: "patch-1", changes, status: "completed" } } });
+
+describe("a write to the skill file voids its read (F11, fail closed)", () => {
+  /** Whether a review that reads the skill file is marked written, with `before` in the thread first, the use's own line `line`, then `after`. */
+  function written(make: (paths: ReturnType<typeof skillFolder>) => { before?: unknown[]; line?: string; cwd?: string; after?: unknown[] }) {
+    const paths = skillFolder();
+    const { before = [], line = `sed -n '1,200p' ${paths.file}`, cwd, after = [] } = make(paths);
+    const use = codexCommand(line, { read: paths.file, ...(cwd === undefined ? {} : { cwd }) });
+    const [record] = reviewsOf([], { rollouts: [rollout([...before, command(READ, labelled()), use, ...after])] });
+    return record?.skillWritten;
+  }
+  const patch = (body: string) => call({ type: "custom_tool_call", name: "apply_patch", call_id: "c1", input: `*** Begin Patch\n${body}*** End Patch\n` });
+
+  it.each<[string, Parameters<typeof written>[0]]>([
+    ["sed -i on the file", ({ file }) => ({ before: [codexCommand(`sed -i '' 's/a/b/' ${file}`)] })],
+    ["a redirect onto the file", ({ file }) => ({ before: [codexCommand(`cat /Users/maintainer/x > ${file}`)] })],
+    ["rm -rf on the skill's folder", ({ dir }) => ({ before: [codexCommand(`rm -rf ${dir}`)] })],
+    ["a relative path from the command's cwd", ({ root }) => ({ before: [codexCommand("sed -i '' 's/a/b/' ce-code-review/SKILL.md", { cwd: join(root, "skills") })] })],
+    ["a cd, then a relative path", ({ dir }) => ({ before: [codexCommand(`cd ${dir} && sed -i '' 's/a/b/' SKILL.md`)] })],
+    ["a relative path after a cd elsewhere", () => ({ before: [codexCommand("cd /Users/maintainer/x && sed -i '' 's/a/b/' ce-code-review/SKILL.md")] })],
+    ["the use's own line", ({ file }) => ({ line: `sed -i '' 's/a/b/' ${file} && cat ${file}` })],
+    ["a FileChange on the file", ({ file }) => ({ before: [fileChange({ [file]: { type: "update", unified_diff: "", move_path: null } })] })],
+    ["a FileChange moving a file onto it", ({ file }) => ({ before: [fileChange({ "/Users/maintainer/x.md": { type: "update", unified_diff: "", move_path: file } })] })],
+    ["an apply_patch call naming the file", ({ file }) => ({ before: [patch(`*** Update File: ${file}\n@@\n-a\n+b\n`)] })],
+    ["an apply_patch call moving a file onto it", ({ file }) => ({ before: [patch(`*** Update File: /Users/maintainer/x.md\n*** Move to: ${file}\n`)] })],
+    ["an apply_patch call naming no file", () => ({ before: [patch("@@\n-a\n+b\n")] })],
+    ["a write_stdin call", () => ({ before: [call({ type: "function_call", name: "write_stdin", call_id: "c2", arguments: "{\"chars\":\"x\"}" })] })],
+    ["a line with an unclosed quote", () => ({ before: [codexCommand("echo \"abc")] })],
+    ["a word the shell expands", () => ({ before: [codexCommand("touch $HOME/x")] })],
+    ["a write before the read command", ({ file }) => ({ before: [codexCommand(`echo x >> ${file}`), command(READ, labelled())] })],
+  ])("void: %s", (_what, make) => {
+    expect(written(make)).toBe(true);
+  });
+
+  it.each<[string, Parameters<typeof written>[0]]>([
+    ["sed -n over a line range", () => ({})],
+    ["cat piped to grep", ({ file }) => ({ before: [codexCommand(`cat ${file} | grep x`)] })],
+    ["rg and wc", ({ file }) => ({ before: [codexCommand(`rg x ${file} && wc -l ${file}`)] })],
+    ["ls on the folder", ({ dir }) => ({ before: [codexCommand(`ls ${dir}`)] })],
+    ["a write to another file", ({ dir }) => ({ before: [codexCommand(`sed -i '' 's/a/b/' ${join(dir, "other.md")}`)] })],
+    ["a FileChange on another file", () => ({ before: [fileChange({ "/Users/maintainer/x.md": { type: "update", unified_diff: "", move_path: null } })] })],
+    ["a write after the use", ({ file }) => ({ after: [codexCommand(`sed -i '' 's/a/b/' ${file}`), fileChange({ [file]: { type: "update", unified_diff: "", move_path: null } })] })],
+  ])("not void: %s", (_what, make) => {
+    expect(written(make)).toBe(false);
+  });
+
+  it.each([
+    ["sed -n with a w command", "sed -n 'w /Users/maintainer/out' FILE"],
+    ["sed -n with a bundled i", "sed -ni 's/a/b/' FILE"],
+    ["rg with --pre", "rg --pre /Users/maintainer/pre x FILE"],
+  ])("a read-only command that can write is not exempt: %s", (_what, line) => {
+    expect(written(({ file }) => ({ before: [codexCommand(line.replace("FILE", file))] }))).toBe(true);
+  });
+});
+
+describe("a thread under a lost intermediate is tagged (F11 groundwork, grove#46's P2)", () => {
+  /** Named rollout R starts I, which is lost unless `lost` is false; S, listed, starts D, which holds a review unless D is lost too. */
+  function underLost({ lost = true, childLost = false } = {}) {
+    const root = codexHome(lost ? [started(SECOND_ID)] : [], null, { id: CHILD_ID, records: [started(GRANDCHILD_ID), ...childReview] },
+      ...(childLost ? [] : [{ id: GRANDCHILD_ID, records: childReview }]));
+    return readReviewReads([{ session_id: CHILD_ID, path: childAt(root, CHILD_ID) }], { rollouts: [root] });
+  }
+
+  it("R named, I missing, S listed with a child D: the records of S and D are tagged, and so is D's missing entry", () => {
+    expect(underLost().reviews.map((r) => [r.place, r.rollout])).toEqual([[CHILD_ID, true], [`${CHILD_ID} subagent ${GRANDCHILD_ID}`, true]]);
+    expect(underLost({ childLost: true }).missing.map((m) => [m.session_id, m.rollout])).toEqual([[GRANDCHILD_ID, true], [SECOND_ID, true]]);
+  });
+
+  it("control: with nothing lost, a listed Codex thread under no named rollout stays untagged", () => {
+    expect(underLost({ lost: false }).reviews.map((r) => [r.place, r.rollout])).toEqual([[CHILD_ID, false], [`${CHILD_ID} subagent ${GRANDCHILD_ID}`, false]]);
   });
 });

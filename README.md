@@ -323,7 +323,7 @@ path is treated as an import.
 | `--bindings <path>` | Required at least once; repeatable: the worker's, any taken-over worker's, and the lead's own. Each is read as JSON before any process runs; a file that cannot be read, or whose `skill` is neither `story-worker` nor `project-lead`, exits 2 with `merge-gate: --bindings <path> is not a worker's or a lead's bindings file`. |
 | `--receipt <path>` | Optional readable story receipt. Its single `Shipped revision:` line must give 7 to 40 hex characters as its first token, a case-insensitive prefix of `--head`. |
 | `--carried <path>` | Optional handoff whose `## Receipt check` section carries a worker's review lines, read before any process runs. |
-| `--codex-rollout <path>` | Optional, repeatable Codex CLI rollout holding a review. Such a run, and every thread under it however the gate reaches it, is only ever a re-check. No local Codex record is credited yet: each fails `base not named`. |
+| `--codex-rollout <path>` | Optional, repeatable Codex CLI rollout holding a review. Such a run, and every thread under it however the gate reaches it, is only ever a re-check. No local Codex record is credited yet: each fails `base not named`, or a skill-file reason before it. |
 | `--bot <login>` | Optional, repeatable automated reviewer. Matches logins ignoring case and a trailing `[bot]`; for example, `--bot chatgpt-codex-connector`. There are no aliases: `--bot codex` does not match that connector. |
 | `--bot-unavailable <name>:<reason>` | Optional, repeatable exemption with a non-empty reason on one line. The name is a login, matched as `--bot` matches; it cannot also be passed with `--bot`. |
 | `--checkout <dir>` | Optional git checkout, also where `gh` runs; defaults to the working directory. |
@@ -375,7 +375,8 @@ also have surrounding quotes.
   are compared when the gate runs, which proves nothing of them when the
   read ran, and none of this catches a forged read: a transcript can be forged. A record is a full review when its base is the merge-base of its
   own head with the base branch and it is not from a `--codex-rollout` run
-  or a thread under one; otherwise it is a re-check.
+  or a thread under one; otherwise it is a re-check. While such a run has
+  lost a thread it started, every Codex thread counts as under it.
   Where a record sits on the first-parent chain from the merge-base `M`,
   checked in this order: a reviewed head or base missing from the clone
   gives `reviewed commit <sha> is not in the clone`; a full review whose
@@ -400,7 +401,12 @@ also have surrounding quotes.
   indentation changes do not match. Every record from a `--codex-rollout`
   run, or from any thread under it, is a re-check, however the gate reaches
   that thread. No local Codex record is credited yet, since each fails
-  `base not named`.
+  `base not named`. Before that, it fails `skill file written before its
+  use` when any record of its thread, up to the use, may have written the
+  SKILL.md it read (a patch or command naming it, other than a read-only `cat`, `head`,
+  `tail`, `grep`, `rg`, `wc`, `ls` or `sed -n` line range, or a command the
+  gate cannot read), and `skill file not the bound performer's` unless that
+  file is the bound skill's SKILL.md in the folder its binding's `source` names.
   With no full review the line is
   `fail no creditable full review of <head> (<n> review calls, none credited: <reason>, ...)`.
   A doc review is not credited yet.

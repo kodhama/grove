@@ -17,8 +17,11 @@
  * are not the gate's), `rollout` (its thread is a `--codex-rollout` run or
  * under one), `carried` (it came from a handoff, so it has no time, freshness
  * or read script to judge, and counts only beside the lead's own review of
- * the head), `alsoLead` (a worker's copy of a lead's record) and `copy` (a
- * second record of one call, not counted in `calls`).
+ * the head), `alsoLead` (a worker's copy of a lead's record), `copy` (a
+ * second record of one call, not counted in `calls`) and, on a Codex
+ * record, `skillTrusted` (the SKILL.md its skill read is the bound
+ * performer's). A Codex record whose skill file was written in its thread
+ * (`skillWritten`), or is not trusted, is not credited.
  *
  * Returns `{ calls, reasons, start, links, carriedNeedsLead, carriedUsed,
  * leadReviewed, uncovered, lines }`: `start` is the full review the chain
@@ -48,6 +51,8 @@ function recordFailure(record) {
   if (!record.carried && record.outcome !== "ran") return "did not run";
   if (!record.head || !record.base) return "no read recorded";
   if (record.clean !== true) return "dirty tree";
+  if (record.skillWritten === true) return "skill file written before its use";
+  if (record.skillFile !== undefined && record.skillTrusted !== true) return "skill file not the bound performer's";
   if (record.baseNamed !== true) return "base not named";
   if (!record.carried && !Number.isFinite(Date.parse(record.at))) return "no time recorded";
   if (record.binding !== "bound") return "bound by fallback";
