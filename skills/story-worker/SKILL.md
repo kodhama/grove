@@ -493,20 +493,22 @@ on it (see "Context and restart"). Then:
 3. **Hand back again, as step 8 says.** Rerun the receipt check on the same
    bindings file with the same Started, with the body saved again after your
    last edit to it. Pass the earlier receipt's Not run list as `--not-run`
-   again only for operations that did not apply to this story. Save the
-   check output the earlier receipt holds to a file beside your bindings file
-   under a `## Receipt check` heading, each line from the start of its line,
-   and pass it as `--earlier-check "<that file>"`. A line that failed in the
-   earlier check stays a failing line unless that operation now runs where
-   the check reads it: where it now reads not reached, by fallback or
-   unavailable, or is gone from the bindings, the check prints it as `moved
-   off failing` and fails. Where that operation did not apply to this story
-   after all, that line is the receipt's Exception, saying why. Bring the
-   receipt up to date in every field the fix touched, and post it as a new
-   note whose first line says it replaces the earlier receipt and what
-   changed. Leave the earlier note as it is: it is what your lead read. Send
-   `STATUS: ready` again, with the head as it now stands and the new note's
-   link. Then stop, as before.
+   again only for operations that did not apply to this story. Save the check
+   output the earlier receipt holds to a file beside your bindings file under
+   a `## Receipt check` heading, each line from the start of its line, and
+   pass it as `--earlier-check "<that file>"`. A line that failed in the
+   earlier check stays a failing line unless that operation now runs where the
+   check reads it: where it now reads not reached, by fallback or unavailable,
+   or is gone from the bindings, the check prints it as `moved off failing`
+   and fails. Where that operation did not apply to this story after all, that
+   line is the receipt's Exception, saying why. Where the earlier receipt's
+   check reads `unavailable: <why>` instead, it holds no line to save: pass no
+   `--earlier-check`, and say so under your pasted check. Bring the receipt up
+   to date in every field the fix touched, and post it as a new note whose
+   first line says it replaces the earlier receipt and what changed. Leave the
+   earlier note as it is: it is what your lead read. Send `STATUS: ready`
+   again, with the head as it now stands and the new note's link. Then stop,
+   as before.
 
 Where you cannot fix what was named, say so rather than hand back the same
 thing: a `DECISION` where your lead has a choice to make, a blocked hand-back
@@ -527,11 +529,13 @@ check output the earlier receipt holds to a file beside your bindings file
 under a `## Receipt check` heading, as a handoff carries it, and pass that
 file as `--handoff` as well as `--earlier-check`. Save each line as the check
 printed it, from the start of its line: one the note indented, bulleted or
-quoted is not read. Only the
-operations that output shows used carry, so pass the earlier receipt's Not run
-list as `--not-run` again, for the operations that did not apply, as item 3
-above says. Where the check then carries no use from it, say so under the
-pasted output: the earlier receipt's check is the evidence for those operations.
+quoted is not read. Only the operations that output shows used carry, so pass
+the earlier receipt's Not run list as `--not-run` again, for the operations
+that did not apply, as item 3 above says. Where the earlier receipt's check
+reads unavailable, there is no output to save: pass neither, and say so as
+item 3 does. Where the check then carries no use from it, say so under the
+pasted output: the earlier receipt's check is the evidence for those
+operations.
 
 ## Talking to your lead, and to the maintainer
 

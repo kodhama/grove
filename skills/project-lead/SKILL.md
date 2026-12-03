@@ -51,10 +51,11 @@ needs one.
   shape has made you that story's worker.
 - Tell a worker how to build its story, or read, check or repair a worker's
   bindings. Each level binds its own and resolves its own gaps. The one use
-  you make of them is rerunning a worker's receipt check for an Exception
-  (step 7, item 2). That command is the only one you run on them, and it
-  only reads. Any gap the rerun shows, other than the one line an accepted
-  Exception pastes, goes back to the worker: you never fix or rebind it.
+  you make of them is rerunning a worker's receipt check, for an Exception
+  (step 7, item 2) and on a hand-back that comes back (step 7, item 1). That
+  command is the only one you run on them, and it only reads. Any gap the
+  rerun shows, other than the one line an accepted Exception pastes, goes
+  back to the worker: you never fix or rebind it.
 - Type into a pane that is focused, blocked, held at a dialog or holding
   unsent text. The maintainer may be typing there, and a terminal transport
   submits a draft together with whatever it types next.
@@ -328,24 +329,36 @@ hand-back back to the worker, "Sending it back", below them, says how:
    declares not run that is missing from the receipt's Not run list goes
    back, as item 2 says. A `moved off failing` line goes back to the worker,
    unless it is the one line the Exception pastes and item 2 accepts it.
+   Where the worker passed no `--earlier-check` because the earlier receipt's
+   check read unavailable, first confirm that the earlier hand-back's own
+   pasted Receipt check section reads `unavailable:`. Otherwise the omission
+   is a claim you cannot check, and the hand-back goes back. Where it reads
+   so, leave `--earlier-check` out of your rerun too, and compare the Not run
+   list with the earlier receipt's: an operation new to it goes back to the
+   worker, unless it did not apply to this story.
    Where you cannot rerun the check, such as for a worker on another
    machine, read the worker's pasted check instead: it must show an
    `earlier-check:` line whose count of failing lines read equals the number
    of operation lines failing in the earlier receipt's pasted check, and no
    `moved off failing` line other than the one an accepted Exception pastes.
-   Otherwise the hand-back goes back.
+   Otherwise the hand-back goes back. Where the earlier check read
+   unavailable, as you confirmed above, it needs no `earlier-check:` line,
+   and the comparison of the Not run lists decides.
 2. **Check an Exception yourself.** Where the receipt's `Exception:` field is
    not "none", rerun the receipt check as the worker's skill runs it at its
    hand-back, with what its receipt carries: `--bindings` from its Bindings
    field, `--since` from its Started time where it has one, a `--not-run` for
    each operation its pasted check shows as `not reached (declared by
-   caller)`, and `--handoff` where its pasted check shows one, but no
-   `--pr-body`, since item 1 reads the body. An operation so declared that is
-   missing from the receipt's Not run list, other than `post-work-note` and
-   `hand-back` declared before their first use, goes back to the worker. The
-   rerun must fail on exactly one line, the one the Exception pastes, word for
-   word, and that must be an operation's line, never a table, override or
-   body line.
+   caller)` and for each `moved off failing` line whose tail reads `now not
+   reached (declared by caller)`, `--handoff` where its pasted check shows
+   one, and `--earlier-check` where its pasted check shows an
+   `earlier-check:` line, with the same saved earlier receipt's check as
+   item 1, but no `--pr-body`, since item 1 reads the body. An operation
+   declared either way that is missing from the receipt's Not run list, other
+   than `post-work-note` and `hand-back` declared before their first use,
+   goes back to the worker. The rerun must fail on exactly one line, the one
+   the Exception pastes, word for word, and that must be an operation's line,
+   never a table, override or body line.
    Any other result goes back to the worker: two failing lines or more, a
    table, override or body line, or a failing line that differs from the one
    pasted. Then judge the reason it gives, and

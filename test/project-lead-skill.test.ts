@@ -55,8 +55,9 @@ describe("SKILL.md — a receipt's Exception at a ready hand-back (GRO-80)", () 
     expect(text).toContain("`--bindings` from its Bindings field");
     expect(text).toContain("`--since` from its Started time where it has one");
     expect(text).toContain(
-      "a `--not-run` for each operation its pasted check shows as `not reached (declared by caller)`, and `--handoff`",
+      "a `--not-run` for each operation its pasted check shows as `not reached (declared by caller)` and for each `moved off failing` line whose tail reads `now not reached (declared by caller)`, `--handoff`",
     );
+    expect(text).toContain("`--earlier-check` where its pasted check shows an `earlier-check:` line");
     expect(text).not.toContain("a `--not-run` for each entry in its Not run list");
     expect(text).not.toContain("which must match its Not run list");
     expect(text).toContain("`--handoff` where its pasted check shows one");
@@ -115,8 +116,9 @@ describe("SKILL.md — a receipt's Exception at a ready hand-back (GRO-80)", () 
   });
 
   it("the Never list lets the lead read a worker's bindings only to rerun its receipt check", () => {
+    // GRO-85: item 1 reruns the check on every hand-back that comes back, so the one use names both items.
     expect(section("Never")).toContain(
-      "The one use you make of them is rerunning a worker's receipt check for an Exception (step 7, item 2).",
+      "The one use you make of them is rerunning a worker's receipt check, for an Exception (step 7, item 2) and on a hand-back that comes back (step 7, item 1).",
     );
   });
 
@@ -252,7 +254,7 @@ describe("GRO-83 · the not-run route on a re-hand-back", () => {
     );
     const receipt = flat(readFileSync(join(__dirname, "..", "skills/story-worker/references/receipt.md"), "utf8"));
     expect(receipt).toContain(
-      "Receipt check: <the check's output, run with --since the Started time, on a hand-back that comes back with --earlier-check the earlier receipt's check, and when the pull request is ready with --pr-body its saved body, pasted unchanged;",
+      "Receipt check: <the check's output, run with --since the Started time, on a hand-back that comes back with --earlier-check the earlier receipt's check unless that check read unavailable, which a line under the output then says, and when the pull request is ready with --pr-body its saved body, pasted unchanged;",
     );
   });
 
@@ -282,10 +284,37 @@ describe("GRO-83 · the not-run route on a re-hand-back", () => {
     expect(text).toContain("`--since` from its Started time where it has one");
     // Fix pass 1, P2+P3: judge() reports `by fallback` and the rest before `not reached`, so the
     // Not run list may hold more than the declared lines; only a declared one missing from it goes back.
+    // GRO-85 fix pass 1: a moved line declared not run, and the earlier check, are rebuilt too.
     expect(text).toContain(
-      "a `--not-run` for each operation its pasted check shows as `not reached (declared by caller)`, and `--handoff` where its pasted check shows one, but no `--pr-body`, since item 1 reads the body. An operation so declared that is missing from the receipt's Not run list, other than `post-work-note` and `hand-back` declared before their first use, goes back to the worker.",
+      "a `--not-run` for each operation its pasted check shows as `not reached (declared by caller)` and for each `moved off failing` line whose tail reads `now not reached (declared by caller)`, `--handoff` where its pasted check shows one, and `--earlier-check` where its pasted check shows an `earlier-check:` line, with the same saved earlier receipt's check as item 1, but no `--pr-body`, since item 1 reads the body.",
     );
     expect(text).not.toContain("which must match its Not run list");
+  });
+
+  it("GRO-85 fix pass 1: item 2's missing-declaration rule covers a moved line declared not run", () => {
+    expect(item2()).toContain(
+      "An operation declared either way that is missing from the receipt's Not run list, other than `post-work-note` and `hand-back` declared before their first use, goes back to the worker.",
+    );
+    expect(item2()).not.toContain("An operation so declared that is missing");
+  });
+
+  it("GRO-85 fix pass 1: an earlier check that read unavailable is passed no --earlier-check, and the lead confirms it first", () => {
+    expect(comesBack()).toContain(
+      "Where the earlier receipt's check reads `unavailable: <why>` instead, it holds no line to save: pass no `--earlier-check`, and say so under your pasted check.",
+    );
+    expect(comesBack()).toContain(
+      "Where the earlier receipt's check reads unavailable, there is no output to save: pass neither, and say so as item 3 does.",
+    );
+    expect(item1()).toContain(
+      "Where the worker passed no `--earlier-check` because the earlier receipt's check read unavailable, first confirm that the earlier hand-back's own pasted Receipt check section reads `unavailable:`. Otherwise the omission is a claim you cannot check, and the hand-back goes back. Where it reads so, leave `--earlier-check` out of your rerun too, and compare the Not run list with the earlier receipt's: an operation new to it goes back to the worker, unless it did not apply to this story.",
+    );
+    expect(item1()).toContain(
+      "Otherwise the hand-back goes back. Where the earlier check read unavailable, as you confirmed above, it needs no `earlier-check:` line, and the comparison of the Not run lists decides.",
+    );
+    const receipt = flat(readFileSync(join(__dirname, "..", "skills/story-worker/references/receipt.md"), "utf8"));
+    expect(receipt).toContain(
+      "on a hand-back that comes back with --earlier-check the earlier receipt's check unless that check read unavailable, which a line under the output then says,",
+    );
   });
 
   it("P3: the Never list's send-back does not cover the one excepted line", () => {

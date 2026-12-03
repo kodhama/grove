@@ -11,7 +11,7 @@ execution: code
 
 ## Goal Capsule
 
-- **Objective:** a sent-back worker cannot get an operation that failed at its earlier hand-back past the lead without running it. The lead's rerun of the receipt check fails on it, whatever the receipt's Not run list or Exception field says.
+- **Objective:** a sent-back worker cannot get an operation that failed at its earlier hand-back past the lead without running it or showing it did not apply to the story. The lead's rerun of the receipt check fails on it, whatever the receipt's Not run list or Exception field says.
 - **Means:** a new `--earlier-check <path>` flag and a post-pass in `checkReceipts`, after `judge()` (KTD1, KTD2).
 - **Authority:** GRO-85, GRO-87's P2 and P3, and the lead's brief win over this plan.
 - **Stop conditions:** a test written first that passes before its fix stops the unit. So does evidence that the earlier check's grammar cannot be read from a pasted receipt.
