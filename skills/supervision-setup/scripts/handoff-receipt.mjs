@@ -57,6 +57,8 @@ import { readFileSync } from "node:fs";
 const HANDOFF_SECTION = "## Receipt check";
 /** How a use carried from a handoff is marked where it was found. */
 export const CARRIED = "(carried from handoff)";
+/** The states that fail the receipt check: exit 1. */
+export const FAILING = new Set(["bound-but-unused", "attempted-failed", "no evidence"]);
 /** The carried mark as regex text, its special characters escaped. */
 const CARRIED_TEXT = CARRIED.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /**
@@ -105,8 +107,9 @@ function sectionOf(text) {
  * off failing names the state it failed in first, so a third hand-back reads
  * it as failing too (GRO-85).
  */
-const OPERATION_LINE =
-  /^(\S+\/\S+): (?:(?:moved off failing: was )?(bound-but-unused|attempted-failed|no evidence)(?=[ ,]|$))?/;
+const OPERATION_LINE = new RegExp(
+  String.raw`^(\S+\/\S+): (?:(?:moved off failing: was )?(${[...FAILING].join("|")})(?=[ ,]|$))?`,
+);
 
 /**
  * GRO-85 — what an earlier hand-back's pasted check says failed: each

@@ -192,7 +192,7 @@ import process from "node:process";
 import { parseArgs } from "node:util";
 import { isEntry } from "./entry.mjs";
 import { scopeCalls, sinceTime } from "./call-scope.mjs";
-import { CARRIED, readDetail, readEarlierCheck, readHandoff } from "./handoff-receipt.mjs";
+import { CARRIED, FAILING, readDetail, readEarlierCheck, readHandoff } from "./handoff-receipt.mjs";
 import { carriedUse, creditable, hasPerformer, judge, matches, ranCalls, unqualified } from "./operation-state.mjs";
 import { LINE_BREAK, readBodyLines } from "./pr-body-lines.mjs";
 import { readReviewReads } from "./review-reads.mjs";
@@ -203,8 +203,6 @@ import { readTranscripts } from "./transcript-uses.mjs";
 const SETUP_SKILL = "supervision-setup";
 /** The level skill whose hand-back has a pull request: only its report says when the body was not checked. */
 const STORY_SKILL = "story-worker";
-/** The states that fail the check: exit 1. */
-const FAILING = new Set(["bound-but-unused", "attempted-failed", "no evidence"]);
 
 /** Skills called that no binding names, leaving out the ones that ran setup. */
 function unboundSkills(bindings, uses) {
@@ -697,13 +695,14 @@ function readBody(path) {
  * operation line under its `## Receipt check` heading.
  */
 function readEarlier(path) {
+  const error = `no earlier-check file at ${path}`;
+  if (!statOf(path)?.isFile()) return { error };
   let text;
   try {
-    text = statOf(path)?.isFile() ? readFileSync(path, "utf8") : null;
+    text = readFileSync(path, "utf8");
   } catch {
-    text = null;
+    return { error };
   }
-  if (text === null) return { error: `no earlier-check file at ${path}` };
   const earlier = readEarlierCheck(text);
   if (earlier.operations === 0) {
     return { error: `--earlier-check ${path} holds no operation line under a "## Receipt check" heading` };

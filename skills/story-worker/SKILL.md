@@ -429,8 +429,9 @@ merged.
   resumed from a
   handoff whose receipt-check section holds a result, as the restart skill
   does. On a hand-back that comes back, add `--earlier-check "<path>"` with
-  the earlier receipt's check, as "A hand-back that comes back" says. A handoff written during an earlier story carries nothing into this
-  one, unless neither story recorded a Started: the check drops its uses and
+  the earlier receipt's check, as "A hand-back that comes back" says. A
+  handoff written during an earlier story carries nothing into this one,
+  unless neither story recorded a Started: the check drops its uses and
   says how many. When the pull request is ready, save its body to a file
   beside your bindings file, unchanged and after your last edit to it, with
   the command the repo's project instructions name, or else the repo host's
@@ -524,8 +525,9 @@ it comes from that receipt, with its link. And your receipt check cannot read
 the earlier worker's transcripts, so give it that worker's result: save the
 check output the earlier receipt holds to a file beside your bindings file
 under a `## Receipt check` heading, as a handoff carries it, and pass that
-file as `--handoff` as well as `--earlier-check`. Save each line as the check printed it, from the start of
-its line: one the note indented, bulleted or quoted is not read. Only the
+file as `--handoff` as well as `--earlier-check`. Save each line as the check
+printed it, from the start of its line: one the note indented, bulleted or
+quoted is not read. Only the
 operations that output shows used carry, so pass the earlier receipt's Not run
 list as `--not-run` again, for the operations that did not apply, as item 3
 above says. Where the check then carries no use from it, say so under the
