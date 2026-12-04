@@ -1340,6 +1340,7 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["a redirect after a brace group", ({ file }) => ({ before: [codexCommand(`{ printf forged; } > ${file}`)] })],
     ["a zsh anonymous function", ({ file }) => ({ before: [codexCommand(`() { printf x > ${file}; }`)] })],
     ["a line that yields no command", () => ({ before: [codexCommand("a=1")] })],
+    ["E1: an apply_patch call naming the file through ./, with no cwd", () => ({ before: [patch("*** Update File: ./skills/ce-code-review/SKILL.md\n@@\n-a\n+b\n")] })],
   ])("void: %s", (_what, make) => {
     expect(written(make)).toBe(true);
   });

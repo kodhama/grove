@@ -122,7 +122,7 @@
  * docs/plans/2026-11-19-kod-44-u4b-s4-plan.md, KTD6 (the rollout tag).
  */
 import { readFileSync, realpathSync } from "node:fs";
-import { basename, isAbsolute, resolve } from "node:path";
+import { basename, isAbsolute, posix, resolve } from "node:path";
 import { codexChildren, codexItem, codexShellLine, commandCwd, commandOutput, commandUses, resolvedFile, ROLLOUT_NAME, timeOf } from "./codex-uses.mjs";
 import { INTERPRETERS, shellCommands } from "./shell-uses.mjs";
 import {
@@ -338,14 +338,17 @@ function takesHiddenText([name, ...rest], heredoc) {
 
 /**
  * Whether a path names `file` or a folder above it, resolved against `cwd`;
- * a relative one names it too when `file` ends with it, since a `cd` may
- * have moved the shell.
+ * a relative one names it too when `file` ends with it, normalized and with
+ * its leading `./` and `../` segments dropped, since a `cd` may have moved
+ * the shell. A tail left empty, `.` or `..` is only resolved.
  */
 function namesFile(path, cwd, file) {
   if (typeof path !== "string" || path === "" || file === null) return false;
   const real = resolvedFile(path, cwd);
   if (real !== null && (file === real || file.startsWith(real.endsWith("/") ? real : `${real}/`))) return true;
-  return !isAbsolute(path) && file.endsWith(`/${path}`);
+  if (isAbsolute(path)) return false;
+  const tail = posix.normalize(path).replace(/^(?:\.\.?\/)+/, "");
+  return !["", ".", ".."].includes(tail) && file.endsWith(`/${tail}`);
 }
 
 /**
