@@ -19,9 +19,9 @@
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 // @ts-expect-error -- no type declarations for this .mjs script
 import * as reviewReads from "../skills/supervision-setup/scripts/review-reads.mjs";
@@ -1341,6 +1341,20 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["a zsh anonymous function", ({ file }) => ({ before: [codexCommand(`() { printf x > ${file}; }`)] })],
     ["a line that yields no command", () => ({ before: [codexCommand("a=1")] })],
     ["E1: an apply_patch call naming the file through ./, with no cwd", () => ({ before: [patch("*** Update File: ./skills/ce-code-review/SKILL.md\n@@\n-a\n+b\n")] })],
+    ["E2: a cd into a folder under the skill, then a relative write above it", ({ dir }) => ({ before: [codexCommand(`cd ${dir}/references && rm -rf ..`)] })],
+    ["E1 or E2: a cd away from the cwd, then a ../ path to the file, caught by either", ({ root }) => ({ before: [codexCommand(`cd ${root}/work/sub && rm ../../skills/ce-code-review/SKILL.md`, { cwd: join(root, "work") })] })],
+    ["E2: a cd away from the cwd, then a ../ path to a folder above the skill", ({ root }) => ({ before: [codexCommand(`cd ${root}/work/sub && rm -rf ../../skills`, { cwd: join(root, "work") })] })],
+    ["E3: a cd into the skill's folder, then an indirect writer", ({ dir }) => ({ before: [codexCommand(`cd ${dir} && git stash`)] })],
+    ["E3: a cd into the skill's folder above it, then an indirect writer", ({ root }) => ({ before: [codexCommand(`cd ${root}/skills && git stash`)] })],
+    ["E3: a cd to an expanding folder, then an indirect writer", () => ({ before: [codexCommand("cd $SKILL_DIR && git stash")] })],
+    ["E3: a bare cd, then a write relative to HOME", ({ dir }) => ({ before: [codexCommand(`cd && rm -rf ${relative(homedir(), dir)}`)] })],
+    ["E3: a cd -, then an indirect writer", () => ({ before: [codexCommand("cd - && git stash")] })],
+    ["E3: a two-operand cd, then an indirect writer", () => ({ before: [codexCommand("cd old new && git stash")] })],
+    ["E3: a relative cd with no cwd, then an indirect writer", () => ({ before: [codexCommand("cd skills/ce-code-review && git stash")] })],
+    ["E4: ls with 2>/dev/nullX", ({ dir }) => ({ before: [codexCommand(`ls ${dir} 2>/dev/nullX`)] })],
+    ["E4: cat with 2>&1>P", ({ file }) => ({ before: [codexCommand(`cat x 2>&1>${file}`)] })],
+    ["E4: cat with 2>/dev/null >P", ({ file }) => ({ before: [codexCommand(`cat x 2>/dev/null >${file}`)] })],
+    ["E4: rg without --no-config, with 2>/dev/null", ({ file }) => ({ before: [codexCommand(`rg x ${file} 2>/dev/null`)] })],
   ])("void: %s", (_what, make) => {
     expect(written(make)).toBe(true);
   });
@@ -1355,6 +1369,10 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["a write after the use", ({ file }) => ({ after: [codexCommand(`sed -i '' 's/a/b/' ${file}`), fileChange({ [file]: { type: "update", unified_diff: "", move_path: null } })] })],
     ["a heredoc into cat, which only prints it", ({ file }) => ({ before: [codexCommand(`cat <<'EOF'\nprintf x > ${file}\nEOF`)] })],
     ["a line that is only a comment", () => ({ before: [codexCommand("# nothing runs")] })],
+    ["cd list: a cd into the skill's folder, then sed -n", ({ dir }) => ({ before: [codexCommand(`cd ${dir} && sed -n '1,200p' SKILL.md`)] })],
+    ["cd list: pushd into the skill's folder, cat, popd", ({ dir }) => ({ before: [codexCommand(`pushd ${dir} && cat SKILL.md && popd`)] })],
+    ["E4: ls with 2>/dev/null", ({ dir }) => ({ before: [codexCommand(`ls ${dir} 2>/dev/null`)] })],
+    ["E4: cat with 2>&1, piped to head", ({ file }) => ({ before: [codexCommand(`cat ${file} 2>&1 | head`)] })],
   ])("not void: %s", (_what, make) => {
     expect(written(make)).toBe(false);
   });

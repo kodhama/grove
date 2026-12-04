@@ -277,8 +277,15 @@ function ownRecords({ recorded, first }, sidecar = null) {
   return recorded.filter((record) => record.ordinal >= start);
 }
 
-/** Commands that only read, when no word of theirs redirects (F11). */
-const READ_ONLY = new Set(["cat", "head", "tail", "grep", "wc", "ls"]);
+/**
+ * Commands that only read, when no word of theirs redirects (F11). `cd`,
+ * `pushd` and `popd` only move the shell; `shellBases` tracks where to.
+ */
+const READ_ONLY = new Set(["cat", "head", "tail", "grep", "wc", "ls", "cd", "pushd", "popd"]);
+/** The only redirects a read-only command may carry, each as one whole word. */
+const QUIET = new Set(["2>/dev/null", "2>&1"]);
+/** Commands that move the shell to their one operand. */
+const MOVES = new Set(["cd", "pushd"]);
 /** A `sed` script that only prints line ranges. */
 const SED_PRINTS = /^[0-9,$p;]+$/;
 /** A shell word the shell would expand, so the path it names is unknown. */
@@ -302,12 +309,13 @@ function sedPrints(words) {
 }
 
 /**
- * Whether a command only reads: on the allowlist, with no redirecting word;
- * `rg` with `--no-config`, since a config file can add options, and with
- * neither `--pre` nor `--hostname-bin`, which run a program; `sed` printing
- * line ranges.
+ * Whether a command only reads: on the allowlist, with no redirecting word
+ * but a whole `2>/dev/null` or `2>&1`; `rg` with `--no-config`, since a
+ * config file can add options, and with neither `--pre` nor `--hostname-bin`,
+ * which run a program; `sed` printing line ranges.
  */
-function readsOnly([name, ...rest]) {
+function readsOnly([name, ...words]) {
+  const rest = words.filter((word) => !QUIET.has(word));
   if (rest.some((word) => word.includes(">"))) return false;
   if (name === "rg") return rest.includes("--no-config") && !rest.some((word) => word.startsWith("--pre") || word.startsWith("--hostname-bin"));
   return READ_ONLY.has(name) || (name === "sed" && sedPrints(rest));
@@ -352,12 +360,40 @@ function namesFile(path, cwd, file) {
 }
 
 /**
+ * Where a line's relative words may be resolved from (`bases`): the item's
+ * `cwd`, and each `cd` or `pushd` operand on the line resolved against every
+ * base before it, a union that holds for any order the commands run in. A
+ * `popd` returns only to a base already held. `reaches` says a move may have
+ * reached `file`'s folder or one above it, or gone where the gate cannot
+ * tell: an operand that expands, starts with `-` or `+`, is missing (HOME)
+ * or not alone (zsh's `cd old new`), or is relative with no base.
+ */
+function shellBases(commands, cwd, file) {
+  const bases = [cwd];
+  let reaches = false;
+  for (const [name, ...words] of commands) {
+    if (!MOVES.has(name)) continue;
+    const operands = words.filter((word) => !QUIET.has(word));
+    const [dir] = operands;
+    const from = operands.length !== 1 || EXPANDS.test(dir) || /^[-+]/.test(dir) ? []
+      : isAbsolute(dir) ? [null] : bases.filter((base) => base !== null);
+    if (from.length === 0) reaches = true;
+    for (const base of from) {
+      reaches ||= namesFile(dir, base, file);
+      bases.push(resolvedFile(dir, base));
+    }
+  }
+  return { bases, reaches };
+}
+
+/**
  * Whether one Codex record may have written `file` (F11), failing closed:
  * a patch item naming it; a patch call naming it or naming no file; a
  * `write_stdin` call, which types into a command the gate cannot see; a
  * shell line it cannot read whole (`shellCommands`'s `closed`); or a command
- * off the read-only list that takes text the scan cannot see, or with a word
- * that names the file or that the shell would expand.
+ * off the read-only list that takes text the scan cannot see, that runs on a
+ * line whose `cd` may reach the file's folder (`shellBases`), or with a word
+ * that names the file from any base or that the shell would expand.
  */
 function writes(record, file) {
   const item = codexItem(record);
@@ -368,8 +404,9 @@ function writes(record, file) {
   }
   if (item?.type === "CommandExecution") {
     const { commands, closed, heredoc } = shellCommands(codexShellLine(item.command));
-    return !closed || commands.some((words) => !readsOnly(words) && (takesHiddenText(words, heredoc) || words.some((word) => EXPANDS.test(word)
-      || [word, ...word.split(/[<>|&]+/)].some((part) => namesFile(part, cwd, file)))));
+    const { bases, reaches } = shellBases(commands, cwd, file);
+    return !closed || commands.some((words) => !readsOnly(words) && (reaches || takesHiddenText(words, heredoc) || words.some((word) => EXPANDS.test(word)
+      || [word, ...word.split(/[<>|&]+/)].some((part) => bases.some((base) => namesFile(part, base, file))))));
   }
   const call = record?.type === "response_item" ? record.payload : null;
   if (call?.name === "write_stdin") return true;
