@@ -403,7 +403,7 @@ also have surrounding quotes.
   that thread. No local Codex record is credited yet, since each fails
   `base not named`. Before that, it fails `skill file written before its
   use` when any record of its thread, up to the use, may have written the
-  SKILL.md it read (a patch or command naming it, from its folder or any a
+  SKILL.md it read (a patch or command naming it, from its folder or any folder a
   `cd` or `pushd` on its line moves to, other than a read-only `cat`, `head`,
   `tail`, `grep`, `rg --no-config`, `wc`, `ls` or `sed -n` line range, each
   allowed a `2>/dev/null` or `2>&1`, or a `cd`, `pushd` or `popd`; any other

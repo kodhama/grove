@@ -284,6 +284,8 @@ function ownRecords({ recorded, first }, sidecar = null) {
 const READ_ONLY = new Set(["cat", "head", "tail", "grep", "wc", "ls", "cd", "pushd", "popd"]);
 /** The only redirects a read-only command may carry, each as one whole word. */
 const QUIET = new Set(["2>/dev/null", "2>&1"]);
+/** A command's words with its `QUIET` redirects left out. */
+const withoutQuiet = (words) => words.filter((word) => !QUIET.has(word));
 /** Commands that move the shell to their one operand. */
 const MOVES = new Set(["cd", "pushd"]);
 /** A `sed` script that only prints line ranges. */
@@ -315,7 +317,7 @@ function sedPrints(words) {
  * which run a program; `sed` printing line ranges.
  */
 function readsOnly([name, ...words]) {
-  const rest = words.filter((word) => !QUIET.has(word));
+  const rest = withoutQuiet(words);
   if (rest.some((word) => word.includes(">"))) return false;
   if (name === "rg") return rest.includes("--no-config") && !rest.some((word) => word.startsWith("--pre") || word.startsWith("--hostname-bin"));
   return READ_ONLY.has(name) || (name === "sed" && sedPrints(rest));
@@ -373,7 +375,7 @@ function shellBases(commands, cwd, file) {
   let reaches = false;
   for (const [name, ...words] of commands) {
     if (!MOVES.has(name)) continue;
-    const operands = words.filter((word) => !QUIET.has(word));
+    const operands = withoutQuiet(words);
     const [dir] = operands;
     const from = operands.length !== 1 || EXPANDS.test(dir) || /^[-+]/.test(dir) ? []
       : isAbsolute(dir) ? [null] : bases.filter((base) => base !== null);
@@ -404,9 +406,11 @@ function writes(record, file) {
   }
   if (item?.type === "CommandExecution") {
     const { commands, closed, heredoc } = shellCommands(codexShellLine(item.command));
+    if (!closed) return true;
     const { bases, reaches } = shellBases(commands, cwd, file);
-    return !closed || commands.some((words) => !readsOnly(words) && (reaches || takesHiddenText(words, heredoc) || words.some((word) => EXPANDS.test(word)
-      || [word, ...word.split(/[<>|&]+/)].some((part) => bases.some((base) => namesFile(part, base, file))))));
+    const namesFromABase = (part) => bases.some((base) => namesFile(part, base, file));
+    return commands.some((words) => !readsOnly(words) && (reaches || takesHiddenText(words, heredoc) || words.some((word) => EXPANDS.test(word)
+      || [word, ...word.split(/[<>|&]+/)].some(namesFromABase))));
   }
   const call = record?.type === "response_item" ? record.payload : null;
   if (call?.name === "write_stdin") return true;
