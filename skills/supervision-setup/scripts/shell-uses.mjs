@@ -154,20 +154,22 @@ const HEREDOC_MARK = "\uE000";
  * it, which is as a double-quoted word would be, except that a `"` in the
  * body itself is text; inside a `$(` or backtick in it, quotes are quotes
  * again. A body whose `$(` or backtick never closes runs nothing, and hides
- * nothing after it. `lost` is the body's own, as `scan` gives it.
+ * nothing after it. `lost` and `unsure` are the body's own, as `scan` gives
+ * them.
  */
 const heredocCommands = (body) => {
-  const { found, closed, lost } = scan(body, true);
-  return { commands: closed ? found.slice(1) : [], lost };
+  const { found, closed, lost, unsure } = scan(body, true);
+  return { commands: closed ? found.slice(1) : [], lost, unsure };
 };
 
 /**
  * A shell line's commands as text, read left to right (`found`), and whether
- * the line closed every quote and frame it opened (`closed`). Two more say
+ * the line closed every quote and frame it opened (`closed`). Three more say
  * what the caller cannot see in it: `lost`, a `>` in text read as no
  * command's, as after a compound command in `(cat x) > f`, `{ printf x; } >
- * f` or `done > f`, so the file it writes is named by no command; and
- * `heredoc`, a heredoc that feeds text to a command. A heredoc's body is
+ * f` or `done > f`, so the file it writes is named by no command;
+ * `heredoc`, a heredoc that feeds text to a command; and `unsure`, an
+ * unquoted `()` or a heredoc operator it may misread (`scan`). A heredoc's body is
  * read on its own, where it stood: an unquoted one's for the commands it
  * expands, any other's dropped; a `<<<` here-string is no heredoc.
  * Outside quotes `&&`, `||`, `;`, `|&`, a `|` or `&` that is not part of a
@@ -218,7 +220,8 @@ const heredocCommands = (body) => {
  * read though nothing calls it, which can be the next line's command, as
  * the `gh pr list` on the line after one that ends `name()`. Five lose
  * credit, the safe direction: an anonymous function, `() { cmd }` or `()
- * cmd`, runs `cmd`, and nothing is read; a declaration word is read as no
+ * cmd`, runs `cmd`, and nothing is read, though `unsure` marks every
+ * unquoted `()` so that `shellCommands` gives the line as not closed; a declaration word is read as no
  * command, so `local arr=(); gh …` gives `gh` alone; `touch e13 a=() b`
  * gives nothing, where the plain `name()` form gives its body; that body
  * is missed when another of the line's names calls it, as `x a=() { touch
@@ -243,13 +246,16 @@ function commandTexts(line) {
  * so that body is dropped with every line after it, and nothing in it is
  * read. An operator with no such line either, as in quotes or `$((1<<n))`,
  * is left as text, and the operators after it are still read. `fed` says
- * whether any operator was taken out.
+ * whether any operator was taken out. `unsure` says one was taken through
+ * that trimmed line, or after a `#`, a quote or a backtick on its line,
+ * where it may sit in a comment or a quote and run nothing.
  */
 function readHeredocs(line) {
   const lines = line.split("\n");
   const kept = [];
   const bodies = [];
   let fed = false;
+  let unsure = false;
   for (let n = 0; n < lines.length; n++) {
     let text = lines[n];
     let next = n + 1;
@@ -259,6 +265,7 @@ function readHeredocs(line) {
       const exact = lines.findIndex((body, k) => k >= next && (dash ? body.replace(/^\t+/, "") : body) === word);
       const end = exact < 0 ? lines.findIndex((body, k) => k >= next && body.trim() === word) : exact;
       if (end < 0) continue;
+      unsure ||= exact < 0 || /[#'"`]/.test(text.slice(0, operator.index));
       const runs = exact >= 0 && !escaped && !quoted;
       if (runs) bodies.push(lines.slice(next, end).join("\n"));
       marks.push({ at: operator.index, length: taken.length, mark: runs ? HEREDOC_MARK : "" });
@@ -269,18 +276,21 @@ function readHeredocs(line) {
     kept.push(text);
     n = next - 1;
   }
-  return { text: kept.join("\n"), bodies, fed };
+  return { text: kept.join("\n"), bodies, fed, unsure };
 }
 
 /**
  * A line's commands as text, and whether it closed every quote, `$(`,
  * backtick and `${` it opened, with `commandTexts`'s `lost` and `heredoc`. A heredoc's body is scanned as a line that
- * starts inside a double quote no `"` closes.
+ * starts inside a double quote no `"` closes. `unsure` says the line, or a
+ * heredoc body in it, holds a heredoc operator `readHeredocs` is unsure of,
+ * or an unquoted `()`, which this scan does not always read as zsh does.
  */
 function scan(line, heredoc = false) {
-  const { text, bodies, fed } = readHeredocs(line);
+  const { text, bodies, fed, unsure: unsureHeredoc } = readHeredocs(line);
   const found = [""];
   let lost = false;
+  let unsure = unsureHeredoc;
   // A frame is the line itself, a `$(` or backtick (`at` its command's
   // index), or arithmetic (`at` null: its text belongs to no command).
   // `parens` holds each open `(`: a subshell's or a word's, such as an
@@ -397,6 +407,7 @@ function scan(line, heredoc = false) {
       return loop.length;
     }
     const definition = matchAt(FUNCTION, i);
+    unsure ||= definition?.includes("(") ?? false;
     if (definition) return definition.length;
     frame.command = matchAt(SETTING_AT, i) !== undefined;
     return 0;
@@ -409,6 +420,7 @@ function scan(line, heredoc = false) {
       const body = heredocCommands(bodies.shift());
       found.push(...body.commands);
       lost ||= body.lost;
+      unsure ||= body.unsure;
       continue;
     }
     if (!quote && wordStart && frame.braces === 0 && frame.at !== null && !NOT_A_WORD.test(char)) {
@@ -490,12 +502,14 @@ function scan(line, heredoc = false) {
       // after a `=` it can as well be the array a declaration word is given,
       // where the next word is no body: nothing more is read up to the next
       // separator.
+      unsure = true;
       found[frame.at] = "";
       if (text[i - 1] === "=") ended(frame);
       else frame.command = true;
       i = text.indexOf(")", i);
       wordStart = true;
     } else if (char === "(") {
+      unsure ||= matchAt(EMPTY_PARENS, i) !== undefined;
       const subshell = wordStart && frame.command && frame.at !== null;
       frame.parens.push(subshell ? "subshell" : text[i - 1] === "=" ? "array" : "word");
       if (!subshell) add(char);
@@ -532,7 +546,7 @@ function scan(line, heredoc = false) {
       wordStart = /\s/.test(char);
     }
   }
-  return { found, closed: frames.length === 1 && quote === (heredoc ? '"' : "") && frames[0].braces === 0, lost, heredoc: fed };
+  return { found, closed: frames.length === 1 && quote === (heredoc ? '"' : "") && frames[0].braces === 0, lost, heredoc: fed, unsure };
 }
 
 /**
@@ -578,8 +592,10 @@ function shellWords(part) {
  * view` gives `env -u HOME X=1 gh pr view` and `gh pr view`. Returns them as
  * `commands`, with `closed`, whether the caller can read the line whole: not
  * when it leaves a quote or a frame open, when a `>` redirects no command
- * (`lost`), or when it yields no command and is more than blanks and
- * comments, as a zsh anonymous function, `() { … }`, is; and with `heredoc`.
+ * (`lost`), when it holds an unquoted `()` anywhere or a heredoc operator
+ * that may sit in a comment or a quote, or ends at a trimmed delimiter line
+ * (`unsure`), or when it yields no command and is more than blanks and
+ * comments; and with `heredoc`. `commands` does not depend on `unsure`.
  */
 export function shellCommands(line) {
   const command = (words) => {
@@ -594,10 +610,10 @@ export function shellCommands(line) {
     }
     return [[name, ...rest], ...(run < rest.length ? command(rest.slice(run)) : [])];
   };
-  const { found, closed, lost, heredoc } = commandTexts(line);
+  const { found, closed, lost, heredoc, unsure } = commandTexts(line);
   const commands = found.flatMap((part) => command(shellWords(part).filter(Boolean))).filter((words) => words.length > 0);
   const empty = commands.length === 0 && !/^(?:[ \t]*(?:#.*)?(?:\n|$))*$/.test(line);
-  return { commands, closed: closed && !lost && !empty, heredoc };
+  return { commands, closed: closed && !lost && !unsure && !empty, heredoc };
 }
 
 /**

@@ -1355,6 +1355,13 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["E4: cat with 2>&1>P", ({ file }) => ({ before: [codexCommand(`cat x 2>&1>${file}`)] })],
     ["E4: cat with 2>/dev/null >P", ({ file }) => ({ before: [codexCommand(`cat x 2>/dev/null >${file}`)] })],
     ["E4: rg without --no-config, with 2>/dev/null", ({ file }) => ({ before: [codexCommand(`rg x ${file} 2>/dev/null`)] })],
+    ["E5: a heredoc operator in a comment", ({ file }) => ({ before: [codexCommand(`cat /dev/null # <<true\nprintf forged > ${file}\ntrue`)] })],
+    ["E5: a heredoc operator inside a quote", ({ file }) => ({ before: [codexCommand(`cat '<<true'\nprintf forged > ${file}\ntrue`)] })],
+    ["E5: a heredoc whose delimiter line has a trailing blank", ({ file }) => ({ before: [codexCommand(`cat <<EOF\n$(echo x > ${file})\nEOF `)] })],
+    ["E6: an anonymous function after another command", ({ file }) => ({ before: [codexCommand(`cat /dev/null; () { tee ${file} </dev/null; }`)] })],
+    ["E7: echo x >P", ({ file }) => ({ before: [codexCommand(`echo x >${file}`)] })],
+    ["E7: echo x 2>P", ({ file }) => ({ before: [codexCommand(`echo x 2>${file}`)] })],
+    ["E7: cat x >>P", ({ file }) => ({ before: [codexCommand(`cat x >>${file}`)] })],
   ])("void: %s", (_what, make) => {
     expect(written(make)).toBe(true);
   });
@@ -1373,6 +1380,7 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["cd list: pushd into the skill's folder, cat, popd", ({ dir }) => ({ before: [codexCommand(`pushd ${dir} && cat SKILL.md && popd`)] })],
     ["E4: ls with 2>/dev/null", ({ dir }) => ({ before: [codexCommand(`ls ${dir} 2>/dev/null`)] })],
     ["E4: cat with 2>&1, piped to head", ({ file }) => ({ before: [codexCommand(`cat ${file} 2>&1 | head`)] })],
+    ["E6: a quoted () is text", ({ file }) => ({ before: [codexCommand(`grep 'f()' ${file}`)] })],
   ])("not void: %s", (_what, make) => {
     expect(written(make)).toBe(false);
   });
