@@ -288,6 +288,8 @@ const QUIET = new Set(["2>/dev/null", "2>&1"]);
 const withoutQuiet = (words) => words.filter((word) => !QUIET.has(word));
 /** Commands that move the shell to their one operand. */
 const MOVES = new Set(["cd", "pushd"]);
+/** The most bases a line's moves may hold before the gate stops resolving them and fails closed. */
+const MAX_BASES = 64;
 /** A `sed` script that only prints line ranges. */
 const SED_PRINTS = /^[0-9,$p;]+$/;
 /** A shell word the shell would expand, so the path it names is unknown. */
@@ -368,7 +370,8 @@ function namesFile(path, cwd, file) {
  * `popd` returns only to a base already held. `reaches` says a move may have
  * reached `file`'s folder or one above it, or gone where the gate cannot
  * tell: an operand that expands, starts with `-` or `+`, is missing (HOME)
- * or not alone (zsh's `cd old new`), or is relative with no base.
+ * or not alone (zsh's `cd old new`), or is relative with no base; or the
+ * moves would hold more than `MAX_BASES` distinct bases, where it stops.
  */
 function shellBases(commands, cwd, file) {
   const bases = [cwd];
@@ -380,9 +383,11 @@ function shellBases(commands, cwd, file) {
     const from = operands.length !== 1 || EXPANDS.test(dir) || /^[-+]/.test(dir) ? []
       : isAbsolute(dir) ? [null] : bases.filter((base) => base !== null);
     if (from.length === 0) reaches = true;
+    if (bases.length + from.length > MAX_BASES) return { bases, reaches: true };
     for (const base of from) {
       reaches ||= namesFile(dir, base, file);
-      bases.push(resolvedFile(dir, base));
+      const next = resolvedFile(dir, base);
+      if (!bases.includes(next)) bases.push(next);
     }
   }
   return { bases, reaches };

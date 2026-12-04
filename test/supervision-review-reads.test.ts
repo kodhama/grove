@@ -1362,6 +1362,7 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["E7: echo x >P", ({ file }) => ({ before: [codexCommand(`echo x >${file}`)] })],
     ["E7: echo x 2>P", ({ file }) => ({ before: [codexCommand(`echo x 2>${file}`)] })],
     ["E7: cat x >>P", ({ file }) => ({ before: [codexCommand(`cat x >>${file}`)] })],
+    ["E8: a cd chain past the cap fails closed", ({ root }) => ({ before: [codexCommand(`${Array.from({ length: 12 }, (_, i) => `cd ${i % 2 ? "b" : "a"}`).join(" && ")} && touch x`, { cwd: root })] })],
   ])("void: %s", (_what, make) => {
     expect(written(make)).toBe(true);
   });
