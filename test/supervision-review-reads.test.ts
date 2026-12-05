@@ -1363,6 +1363,9 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["E7: echo x 2>P", ({ file }) => ({ before: [codexCommand(`echo x 2>${file}`)] })],
     ["E7: cat x >>P", ({ file }) => ({ before: [codexCommand(`cat x >>${file}`)] })],
     ["E8: a cd chain past the cap fails closed", ({ root }) => ({ before: [codexCommand(`${Array.from({ length: 12 }, (_, i) => `cd ${i % 2 ? "b" : "a"}`).join(" && ")} && touch x`, { cwd: root })] })],
+    ["cd is not read-only, as at base: a cd into the skill's folder, then sed -n", ({ dir }) => ({ before: [codexCommand(`cd ${dir} && sed -n '1,200p' SKILL.md`)] })],
+    ["cd is not read-only, as at base: pushd into the skill's folder, cat, popd", ({ dir }) => ({ before: [codexCommand(`pushd ${dir} && cat SKILL.md && popd`)] })],
+    ["cd is not read-only: a cd whose operand zsh evaluates runs a writer", ({ file }) => ({ before: [codexCommand(`payload='$(printf forged > ${file})'; cd \${(e)payload}`)] })],
   ])("void: %s", (_what, make) => {
     expect(written(make)).toBe(true);
   });
@@ -1377,8 +1380,6 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["a write after the use", ({ file }) => ({ after: [codexCommand(`sed -i '' 's/a/b/' ${file}`), fileChange({ [file]: { type: "update", unified_diff: "", move_path: null } })] })],
     ["a heredoc into cat, which only prints it", ({ file }) => ({ before: [codexCommand(`cat <<'EOF'\nprintf x > ${file}\nEOF`)] })],
     ["a line that is only a comment", () => ({ before: [codexCommand("# nothing runs")] })],
-    ["cd list: a cd into the skill's folder, then sed -n", ({ dir }) => ({ before: [codexCommand(`cd ${dir} && sed -n '1,200p' SKILL.md`)] })],
-    ["cd list: pushd into the skill's folder, cat, popd", ({ dir }) => ({ before: [codexCommand(`pushd ${dir} && cat SKILL.md && popd`)] })],
     ["E4: ls with 2>/dev/null", ({ dir }) => ({ before: [codexCommand(`ls ${dir} 2>/dev/null`)] })],
     ["E4: cat with 2>&1, piped to head", ({ file }) => ({ before: [codexCommand(`cat ${file} 2>&1 | head`)] })],
     ["E6: a quoted () is text", ({ file }) => ({ before: [codexCommand(`grep 'f()' ${file}`)] })],

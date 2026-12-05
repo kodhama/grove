@@ -279,9 +279,11 @@ function ownRecords({ recorded, first }, sidecar = null) {
 
 /**
  * Commands that only read, when no word of theirs redirects (F11). `cd`,
- * `pushd` and `popd` only move the shell; `shellBases` tracks where to.
+ * `pushd` and `popd` are not on it: zsh can evaluate a `cd` operand, as in
+ * `cd ${(e)x}`, so a move's own words still void as any other command's do,
+ * and `shellBases` tracks where a move goes for the commands after it.
  */
-const READ_ONLY = new Set(["cat", "head", "tail", "grep", "wc", "ls", "cd", "pushd", "popd"]);
+const READ_ONLY = new Set(["cat", "head", "tail", "grep", "wc", "ls"]);
 /** The only redirects a read-only command may carry, each as one whole word. */
 const QUIET = new Set(["2>/dev/null", "2>&1"]);
 /** A command's words with its `QUIET` redirects left out. */
