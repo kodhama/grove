@@ -1366,6 +1366,9 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["cd is not read-only, as at base: a cd into the skill's folder, then sed -n", ({ dir }) => ({ before: [codexCommand(`cd ${dir} && sed -n '1,200p' SKILL.md`)] })],
     ["cd is not read-only, as at base: pushd into the skill's folder, cat, popd", ({ dir }) => ({ before: [codexCommand(`pushd ${dir} && cat SKILL.md && popd`)] })],
     ["cd is not read-only: a cd whose operand zsh evaluates runs a writer", ({ file }) => ({ before: [codexCommand(`payload='$(printf forged > ${file})'; cd \${(e)payload}`)] })],
+    ["E5: a heredoc operator after a single quote opened on an earlier line", ({ file }) => ({ before: [codexCommand(`cat '\n<<EOF'\nprintf forged > ${file}\nEOF`)] })],
+    ["E5: a heredoc operator after a double quote opened on an earlier line", ({ file }) => ({ before: [codexCommand(`cat "\n<<EOF"\nprintf forged > ${file}\nEOF`)] })],
+    ["E6: a function keyword declaring two names, without ()", ({ file }) => ({ before: [codexCommand(`function a cat { tee ${file} </dev/null; }; cat`)] })],
   ])("void: %s", (_what, make) => {
     expect(written(make)).toBe(true);
   });

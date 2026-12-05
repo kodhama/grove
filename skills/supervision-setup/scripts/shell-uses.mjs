@@ -169,7 +169,8 @@ const heredocCommands = (body) => {
  * command's, as after a compound command in `(cat x) > f`, `{ printf x; } >
  * f` or `done > f`, so the file it writes is named by no command;
  * `heredoc`, a heredoc that feeds text to a command; and `unsure`, an
- * unquoted `()` or a heredoc operator it may misread (`scan`). A heredoc's body is
+ * unquoted `()`, a function definition or a heredoc operator it may
+ * misread (`scan`). A heredoc's body is
  * read on its own, where it stood: an unquoted one's for the commands it
  * expands, any other's dropped; a `<<<` here-string is no heredoc.
  * Outside quotes `&&`, `||`, `;`, `|&`, a `|` or `&` that is not part of a
@@ -229,7 +230,8 @@ const heredocCommands = (body) => {
  * command, so `a=() b=() touch x` gives nothing though `touch` runs. And
  * `function a b { … }` defines both names:
  * `b` is read as a command, and the body's commands are missed when `b` is
- * called.
+ * called, though `unsure` marks every definition, so that `shellCommands`
+ * gives the line as not closed.
  */
 function commandTexts(line) {
   return scan(line);
@@ -247,8 +249,9 @@ function commandTexts(line) {
  * read. An operator with no such line either, as in quotes or `$((1<<n))`,
  * is left as text, and the operators after it are still read. `fed` says
  * whether any operator was taken out. `unsure` says one was taken through
- * that trimmed line, or after a `#`, a quote or a backtick on its line,
- * where it may sit in a comment or a quote and run nothing.
+ * that trimmed line, or after a `#`, a quote or a backtick anywhere before
+ * it, on its line or an earlier one, where it may sit in a comment or a
+ * quote and run nothing.
  */
 function readHeredocs(line) {
   const lines = line.split("\n");
@@ -265,7 +268,7 @@ function readHeredocs(line) {
       const exact = lines.findIndex((body, k) => k >= next && (dash ? body.replace(/^\t+/, "") : body) === word);
       const end = exact < 0 ? lines.findIndex((body, k) => k >= next && body.trim() === word) : exact;
       if (end < 0) continue;
-      unsure ||= exact < 0 || /[#'"`]/.test(text.slice(0, operator.index));
+      unsure ||= exact < 0 || /[#'"`]/.test([...lines.slice(0, n), text.slice(0, operator.index)].join("\n"));
       const runs = exact >= 0 && !escaped && !quoted;
       if (runs) bodies.push(lines.slice(next, end).join("\n"));
       marks.push({ at: operator.index, length: taken.length, mark: runs ? HEREDOC_MARK : "" });
@@ -284,7 +287,8 @@ function readHeredocs(line) {
  * backtick and `${` it opened, with `commandTexts`'s `lost` and `heredoc`. A heredoc's body is scanned as a line that
  * starts inside a double quote no `"` closes. `unsure` says the line, or a
  * heredoc body in it, holds a heredoc operator `readHeredocs` is unsure of,
- * or an unquoted `()`, which this scan does not always read as zsh does.
+ * or an unquoted `()` or a function definition, which this scan does not
+ * always read as zsh does.
  */
 function scan(line, heredoc = false) {
   const { text, bodies, fed, unsure: unsureHeredoc } = readHeredocs(line);
@@ -407,7 +411,9 @@ function scan(line, heredoc = false) {
       return loop.length;
     }
     const definition = matchAt(FUNCTION, i);
-    unsure ||= definition?.includes("(") ?? false;
+    // Any definition: a `function` keyword can declare several names, the
+    // later ones read here as a command, as in `function a cat { … }; cat`.
+    unsure ||= definition !== undefined;
     if (definition) return definition.length;
     frame.command = matchAt(SETTING_AT, i) !== undefined;
     return 0;
@@ -592,8 +598,8 @@ function shellWords(part) {
  * view` gives `env -u HOME X=1 gh pr view` and `gh pr view`. Returns them as
  * `commands`, with `closed`, whether the caller can read the line whole: not
  * when it leaves a quote or a frame open, when a `>` redirects no command
- * (`lost`), when it holds an unquoted `()` anywhere or a heredoc operator
- * that may sit in a comment or a quote, or ends at a trimmed delimiter line
+ * (`lost`), when it holds an unquoted `()` anywhere, a function definition
+ * or a heredoc operator that may sit in a comment or a quote, or ends at a trimmed delimiter line
  * (`unsure`), or when it yields no command and is more than blanks and
  * comments; and with `heredoc`. `commands` does not depend on `unsure`.
  */
