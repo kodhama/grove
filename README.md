@@ -403,9 +403,15 @@ also have surrounding quotes.
   that thread. No local Codex record is credited yet, since each fails
   `base not named`. Before that, it fails `skill file written before its
   use` when any record of its thread, up to the use, may have written the
-  SKILL.md it read (a patch or command naming it, other than a read-only `cat`, `head`,
-  `tail`, `grep`, `rg --no-config`, `wc`, `ls` or `sed -n` line range; a
-  command the gate cannot read; or one that runs text it cannot see: a
+  SKILL.md it read (a patch or command naming it, from its folder or any folder a
+  `cd` or `pushd` on its line moves to, other than a read-only `cat`, `head`,
+  `tail`, `grep`, `rg --no-config`, `wc`, `ls` or `sed -n` line range, each
+  allowed a `2>/dev/null` or `2>&1`; `cd`, `pushd` and `popd` are not
+  read-only; any other command on a line whose `cd` or `pushd` may reach the
+  skill's folder or one above it, or goes where the gate cannot tell, or
+  whose moves would give more than 64 folders to resolve from; a
+  command the gate cannot read, such as one with an unquoted `()`, a function
+  definition or a heredoc it is unsure of; or one that runs text it cannot see: a
   heredoc's, `xargs`, or an interpreter given `-` or no script), and
   `skill file not the bound performer's` unless that
   file is the bound skill's SKILL.md in the folder its binding's `source` names.

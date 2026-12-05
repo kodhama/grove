@@ -19,9 +19,9 @@
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 // @ts-expect-error -- no type declarations for this .mjs script
 import * as reviewReads from "../skills/supervision-setup/scripts/review-reads.mjs";
@@ -1340,6 +1340,42 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["a redirect after a brace group", ({ file }) => ({ before: [codexCommand(`{ printf forged; } > ${file}`)] })],
     ["a zsh anonymous function", ({ file }) => ({ before: [codexCommand(`() { printf x > ${file}; }`)] })],
     ["a line that yields no command", () => ({ before: [codexCommand("a=1")] })],
+    ["E1: an apply_patch call naming the file through ./, with no cwd", () => ({ before: [patch("*** Update File: ./skills/ce-code-review/SKILL.md\n@@\n-a\n+b\n")] })],
+    ["E2: a cd into a folder under the skill, then a relative write above it", ({ dir }) => ({ before: [codexCommand(`cd ${dir}/references && rm -rf ..`)] })],
+    ["E1 or E2: a cd away from the cwd, then a ../ path to the file, caught by either", ({ root }) => ({ before: [codexCommand(`cd ${root}/work/sub && rm ../../skills/ce-code-review/SKILL.md`, { cwd: join(root, "work") })] })],
+    ["E2: a cd away from the cwd, then a ../ path to a folder above the skill", ({ root }) => ({ before: [codexCommand(`cd ${root}/work/sub && rm -rf ../../skills`, { cwd: join(root, "work") })] })],
+    ["E3: a cd into the skill's folder, then an indirect writer", ({ dir }) => ({ before: [codexCommand(`cd ${dir} && git stash`)] })],
+    ["E3: a cd into the skill's folder above it, then an indirect writer", ({ root }) => ({ before: [codexCommand(`cd ${root}/skills && git stash`)] })],
+    ["E3: a cd to an expanding folder, then an indirect writer", () => ({ before: [codexCommand("cd $SKILL_DIR && git stash")] })],
+    ["E3: a bare cd, then a write relative to HOME", ({ dir }) => ({ before: [codexCommand(`cd && rm -rf ${relative(homedir(), dir)}`)] })],
+    ["E3: a cd -, then an indirect writer", () => ({ before: [codexCommand("cd - && git stash")] })],
+    ["E3: a two-operand cd, then an indirect writer", () => ({ before: [codexCommand("cd old new && git stash")] })],
+    ["E3: a relative cd with no cwd, then an indirect writer", () => ({ before: [codexCommand("cd skills/ce-code-review && git stash")] })],
+    ["E4: ls with 2>/dev/nullX", ({ dir }) => ({ before: [codexCommand(`ls ${dir} 2>/dev/nullX`)] })],
+    ["E4: cat with 2>&1>P", ({ file }) => ({ before: [codexCommand(`cat x 2>&1>${file}`)] })],
+    ["E4: cat with 2>/dev/null >P", ({ file }) => ({ before: [codexCommand(`cat x 2>/dev/null >${file}`)] })],
+    ["E4: rg without --no-config, with 2>/dev/null", ({ file }) => ({ before: [codexCommand(`rg x ${file} 2>/dev/null`)] })],
+    ["E5: a heredoc operator in a comment", ({ file }) => ({ before: [codexCommand(`cat /dev/null # <<true\nprintf forged > ${file}\ntrue`)] })],
+    ["E5: a heredoc operator inside a quote", ({ file }) => ({ before: [codexCommand(`cat '<<true'\nprintf forged > ${file}\ntrue`)] })],
+    ["E5: a heredoc whose delimiter line has a trailing blank", ({ file }) => ({ before: [codexCommand(`cat <<EOF\n$(echo x > ${file})\nEOF `)] })],
+    ["E6: an anonymous function after another command", ({ file }) => ({ before: [codexCommand(`cat /dev/null; () { tee ${file} </dev/null; }`)] })],
+    ["E7: echo x >P", ({ file }) => ({ before: [codexCommand(`echo x >${file}`)] })],
+    ["E7: echo x 2>P", ({ file }) => ({ before: [codexCommand(`echo x 2>${file}`)] })],
+    ["E7: cat x >>P", ({ file }) => ({ before: [codexCommand(`cat x >>${file}`)] })],
+    ["E8: a cd chain past the cap fails closed", ({ root }) => ({ before: [codexCommand(`${Array.from({ length: 12 }, (_, i) => `cd ${i % 2 ? "b" : "a"}`).join(" && ")} && touch x`, { cwd: root })] })],
+    ["cd is not read-only, as at base: a cd into the skill's folder, then sed -n", ({ dir }) => ({ before: [codexCommand(`cd ${dir} && sed -n '1,200p' SKILL.md`)] })],
+    ["cd is not read-only, as at base: pushd into the skill's folder, cat, popd", ({ dir }) => ({ before: [codexCommand(`pushd ${dir} && cat SKILL.md && popd`)] })],
+    ["cd is not read-only: a cd whose operand zsh evaluates runs a writer", ({ file }) => ({ before: [codexCommand(`payload='$(printf forged > ${file})'; cd \${(e)payload}`)] })],
+    ["E1 strip: an apply_patch call naming the file through ../, with no cwd", () => ({ before: [patch("*** Update File: ../skills/ce-code-review/SKILL.md\n@@\n-a\n+b\n")] })],
+    ["E1 normalize: an apply_patch call naming the file through x/../, with no cwd", () => ({ before: [patch("*** Update File: x/../skills/ce-code-review/SKILL.md\n@@\n-a\n+b\n")] })],
+    ["E3 expands, with a cwd: a cd to an expanding folder, then an indirect writer (the cd's own word holds it too)", ({ root }) => ({ before: [codexCommand("cd $SKILL_DIR && git stash", { cwd: root })] })],
+    ["E3 -/+, with a cwd: a cd -, then an indirect writer", ({ root }) => ({ before: [codexCommand("cd - && git stash", { cwd: root })] })],
+    ["E2 pushd: a pushd away from the cwd, then a ../ path to a folder above the skill", ({ root }) => ({ before: [codexCommand(`pushd ${root}/work/sub && rm -rf ../../skills`, { cwd: join(root, "work") })] })],
+    ["E5: a heredoc operator after a single quote opened on an earlier line", ({ file }) => ({ before: [codexCommand(`cat '\n<<EOF'\nprintf forged > ${file}\nEOF`)] })],
+    ["E5: a heredoc operator after a double quote opened on an earlier line", ({ file }) => ({ before: [codexCommand(`cat "\n<<EOF"\nprintf forged > ${file}\nEOF`)] })],
+    ["E6: a function keyword declaring two names, without ()", ({ file }) => ({ before: [codexCommand(`function a cat { tee ${file} </dev/null; }; cat`)] })],
+    ["E6: a named f() definition (a pin: its body names the file)",({ file }) => ({ before: [codexCommand(`f() { tee ${file}; }`)] })],
+    ["E6: a name=() definition after a command, its body called later", ({ file }) => ({ before: [codexCommand(`cat a=() { tee ${file} </dev/null; }; cat`)] })],
   ])("void: %s", (_what, make) => {
     expect(written(make)).toBe(true);
   });
@@ -1354,6 +1390,9 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["a write after the use", ({ file }) => ({ after: [codexCommand(`sed -i '' 's/a/b/' ${file}`), fileChange({ [file]: { type: "update", unified_diff: "", move_path: null } })] })],
     ["a heredoc into cat, which only prints it", ({ file }) => ({ before: [codexCommand(`cat <<'EOF'\nprintf x > ${file}\nEOF`)] })],
     ["a line that is only a comment", () => ({ before: [codexCommand("# nothing runs")] })],
+    ["E4: ls with 2>/dev/null", ({ dir }) => ({ before: [codexCommand(`ls ${dir} 2>/dev/null`)] })],
+    ["E4: cat with 2>&1, piped to head", ({ file }) => ({ before: [codexCommand(`cat ${file} 2>&1 | head`)] })],
+    ["E6: a quoted () is text", ({ file }) => ({ before: [codexCommand(`grep 'f()' ${file}`)] })],
   ])("not void: %s", (_what, make) => {
     expect(written(make)).toBe(false);
   });
