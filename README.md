@@ -617,6 +617,21 @@ lets a consuming repo name the commit it pins by its version.
   text, so code that assembles them (`'SKI'+'LL.md'`, `path.join`) is missed,
   as is the inline code of a command not on the interpreter list (`perl -e`,
   `ruby -e`) and what a script file holds.
+- **A wrapper hides a shell, an interpreter or an arithmetic command.** The
+  inline-code and arithmetic tests read only a command's first word, so
+  `nohup`, `exec`, `command`, `builtin`, `timeout`, `nice`, `sudo` or
+  `noglob` before a shell, an interpreter, `let` or `test` keeps the read.
+- **Some zsh builtins evaluate math and are not on the arithmetic list.**
+  `shift`, `printf` with a numeric format such as `%d`, `return`, `exit`,
+  `break`, `continue` and `repeat` can run code from a value read at run
+  time, as `read x < f; shift x` does, and keep the read.
+- **A bare relative path in an `apply_patch` with no working folder keeps the
+  read** when it names a file under the skill's folder (`references/x.md`):
+  with no folder to resolve it from, only a path that starts with the folder's
+  own name, such as `<skill>/references/x.md`, is caught.
+- **A shell's `-c` re-parse voids more than it runs.** It also reads the
+  `$0` and positional words after the code as code, so
+  `bash -c 'cat /dev/null' test` voids.
 
 ## History
 

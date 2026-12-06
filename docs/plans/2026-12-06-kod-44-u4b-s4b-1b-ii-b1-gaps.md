@@ -72,15 +72,24 @@ base: 023a18f (version bump over main 873f865)
 - Run `SNAPSHOTS=4f24011,873f865,<sha> node void-rate.mjs ~/.codex/sessions 2026-12-03T08:05Z 2026-12-04T07:30Z`: the same corpus and cutoffs, 733 reads.
 - Report `<sha>` beside 10.0% at 4f24011, with the newly voided reads by arm (spot-check their lines).
 
-## Size (estimated, base lines)
+## Size (measured at c976fe5, `git diff --numstat 873f865..c976fe5`)
 
-| Part | Estimate |
+| Part | Lines |
 | --- | --- |
-| Code: A1 ~3, A2 ~14, O7 ~14, O10 ~10, chunked ~4 | ~45 net, ~65 gate |
-| README | ~25 net, ~40 gate |
-| This file, plus the GRO-92 lines | ~90 |
+| Code: `review-reads.mjs`, `shell-uses.mjs`, `codex-uses.mjs` | +114 / -39 |
+| README | +43 / -12 |
+| Plans: this file, plus the GRO-92 lines | +93 / -2 |
+| Tests | +57 / -1 |
 
-Code plus README is ~105 at the gate's count, under 150. A2 is the risk; if it passes ~25 lines, stop and ask.
+The estimate of ~105 code plus README was low: they came to 208 lines at the gate's count. The build did not stop at the A2 rule: A2 came to 21 non-comment lines, under ~25.
+
+## Review round 1: deferred to the next slice, before credit
+
+Ruled (b): the docs name these now; the code fixes land with GRO-91, before b3's credit.
+- **#3** A wrapper before a shell, an interpreter, `let` or `test` (`nohup`, `exec`, `command`, `builtin`, `timeout`, `nice`, `sudo`, `noglob`) hides it from O7 and A2: both test only a command's first word.
+- **#2** zsh builtins that evaluate math are not on the arithmetic list: `shift`, `printf %d`, `return`, `exit`, `break`, `continue`, `repeat`.
+- **#1, #4** Rows: `zsh -c` and `sh -c`, three nested shells not void, and `runsCode`'s fallback with no known skill file.
+- **#5** A shell's `-c` re-parse also reads `$0` and the positional words as code, so `bash -c '…' test` voids. Kept as an over-void.
 
 ## Open (conservative choice taken)
 
