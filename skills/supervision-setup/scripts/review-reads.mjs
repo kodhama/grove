@@ -535,7 +535,7 @@ function reviewsIn(recorded) {
     }
   }
   const last = reviews.findLastIndex((review) => review.skillWritten === true);
-  for (const review of reviews.slice(0, last)) if ("skillWritten" in review) review.skillWritten = true;
+  for (const review of reviews.slice(0, Math.max(last, 0))) if ("skillWritten" in review) review.skillWritten = true;
   return reviews;
 }
 

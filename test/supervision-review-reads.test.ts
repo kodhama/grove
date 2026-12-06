@@ -1460,6 +1460,12 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     const records = reviewsOf([], { rollouts: [rollout([command(READ, labelled()), chunk(b.file, 1), codexCommand(`sed -i '' 's/a/b/' ${a.file}`), chunk(a.file, 2)])] });
     expect(records.map((record) => record.skillWritten)).toEqual([true, true]);
   });
+
+  it("chunked reads: with no write in the thread, no read is voided", () => {
+    const { file } = skillFolder();
+    const records = reviewsOf([], { rollouts: [rollout([command(READ, labelled()), chunk(file, 1), chunk(file, 2), chunk(file, 3)])] });
+    expect(records.map((record) => record.skillWritten)).toEqual([false, false, false]);
+  });
 });
 
 describe("a thread under a lost intermediate is tagged (F11 groundwork, grove#46's P2)", () => {
