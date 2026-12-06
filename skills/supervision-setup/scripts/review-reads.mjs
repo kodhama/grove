@@ -484,7 +484,9 @@ function writes(record, file) {
  * file. The caller has already removed any copied fork history. A Codex
  * call is `skillWritten` when any of these records up to its own may have
  * written its skill file: the window runs from the thread's first own
- * record to the use.
+ * record to the use. A skill may be read in chunks, so once a Codex call is
+ * `skillWritten`, every Codex call before it in the thread is too, whatever
+ * skill it read.
  */
 function reviewsIn(recorded) {
   const results = claudeResults(recorded);
@@ -531,6 +533,8 @@ function reviewsIn(recorded) {
       reviews.push(reviewRecord(review, triple));
     }
   }
+  const last = reviews.findLastIndex((review) => review.skillWritten === true);
+  for (const review of reviews.slice(0, last)) if ("skillWritten" in review) review.skillWritten = true;
   return reviews;
 }
 
