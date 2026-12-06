@@ -122,7 +122,7 @@
  * docs/plans/2026-11-19-kod-44-u4b-s4-plan.md, KTD6 (the rollout tag).
  */
 import { readFileSync, realpathSync } from "node:fs";
-import { basename, isAbsolute, posix, resolve } from "node:path";
+import { basename, dirname, isAbsolute, posix, resolve } from "node:path";
 import { codexChildren, codexItem, codexShellLine, commandCwd, commandOutput, commandUses, resolvedFile, ROLLOUT_NAME, timeOf } from "./codex-uses.mjs";
 import { INTERPRETERS, shellCommands } from "./shell-uses.mjs";
 import {
@@ -296,6 +296,10 @@ const MAX_BASES = 64;
 const SED_PRINTS = /^[0-9,$p;]+$/;
 /** A shell word the shell would expand, so the path it names is unknown. */
 const EXPANDS = /^~|[$`*?[{]/;
+/** Shells whose `-c` code is read as a line of its own. */
+const SHELLS = new Set(["bash", "sh", "zsh"]);
+/** How many shells deep `-c` code is read before the gate stops and fails closed. */
+const MAX_DEPTH = 3;
 /** A patch's file lines: the paths it adds, updates, deletes or moves to. */
 const PATCH_FILE = /^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm;
 
@@ -398,13 +402,47 @@ function shellBases(commands, cwd, file) {
 }
 
 /**
+ * Whether an interpreter's words may write `file`: a word holding its
+ * folder's path, the folder's name or `SKILL.md`, as inline code such as
+ * `python3 -c "open('<file>','w')"` does; or a shell's `-c` code, read as
+ * a line of its own from every base, so `bash -lc 'rm -rf ..'` run under
+ * the folder is caught.
+ */
+function runsCode([name, ...words], bases, file, depth) {
+  const command = basename(name);
+  if (!INTERPRETERS.has(command)) return false;
+  const folder = file === null ? null : dirname(file);
+  const parts = folder === null ? ["SKILL.md"] : [folder, basename(folder), "SKILL.md"];
+  if (words.some((word) => parts.some((part) => word.includes(part)))) return true;
+  const flag = SHELLS.has(command) ? words.findIndex((word) => /^-[^-]*c/.test(word)) : -1;
+  return flag >= 0 && words.slice(flag + 1).filter((word) => !word.startsWith("-"))
+    .some((code) => bases.some((base) => lineWrites(code, base, file, depth + 1)));
+}
+
+/**
+ * Whether one shell line run from `cwd` may have written `file`, failing
+ * closed: a line it cannot read whole (`shellCommands`'s `closed`), or a
+ * command off the read-only list that takes text the scan cannot see, that
+ * runs on a line whose `cd` may reach the file's folder (`shellBases`), that
+ * runs code naming the file (`runsCode`), or with a word that names the file
+ * from any base or that the shell would expand. Past `MAX_DEPTH` shells deep
+ * it fails closed.
+ */
+function lineWrites(line, cwd, file, depth) {
+  if (depth > MAX_DEPTH) return true;
+  const { commands, closed, heredoc } = shellCommands(line);
+  if (!closed) return true;
+  const { bases, reaches } = shellBases(commands, cwd, file);
+  const namesFromABase = (part) => bases.some((base) => namesFile(part, base, file));
+  return commands.some((words) => !readsOnly(words) && (reaches || takesHiddenText(words, heredoc) || runsCode(words, bases, file, depth)
+    || words.some((word) => EXPANDS.test(word) || [word, ...word.split(/[<>|&]+/)].some(namesFromABase))));
+}
+
+/**
  * Whether one Codex record may have written `file` (F11), failing closed:
  * a patch item naming it; a patch call naming it or naming no file; a
- * `write_stdin` call, which types into a command the gate cannot see; a
- * shell line it cannot read whole (`shellCommands`'s `closed`); or a command
- * off the read-only list that takes text the scan cannot see, that runs on a
- * line whose `cd` may reach the file's folder (`shellBases`), or with a word
- * that names the file from any base or that the shell would expand.
+ * `write_stdin` call, which types into a command the gate cannot see; or
+ * a command whose shell line may have written it (`lineWrites`).
  */
 function writes(record, file) {
   const item = codexItem(record);
@@ -413,14 +451,7 @@ function writes(record, file) {
     const changes = Object.entries(item.changes ?? {});
     return changes.some(([path, change]) => [path, change?.move_path].some((named) => namesFile(named, cwd, file)));
   }
-  if (item?.type === "CommandExecution") {
-    const { commands, closed, heredoc } = shellCommands(codexShellLine(item.command));
-    if (!closed) return true;
-    const { bases, reaches } = shellBases(commands, cwd, file);
-    const namesFromABase = (part) => bases.some((base) => namesFile(part, base, file));
-    return commands.some((words) => !readsOnly(words) && (reaches || takesHiddenText(words, heredoc) || words.some((word) => EXPANDS.test(word)
-      || [word, ...word.split(/[<>|&]+/)].some(namesFromABase))));
-  }
+  if (item?.type === "CommandExecution") return lineWrites(codexShellLine(item.command), cwd, file, 0);
   const call = record?.type === "response_item" ? record.payload : null;
   if (call?.name === "write_stdin") return true;
   if (call?.name !== "apply_patch") return false;
