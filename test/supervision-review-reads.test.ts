@@ -1313,6 +1313,9 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     return record?.skillWritten;
   }
   const patch = (body: string) => call({ type: "custom_tool_call", name: "apply_patch", call_id: "c1", input: `*** Begin Patch\n${body}*** End Patch\n` });
+  /** `line` run under `depth` nested `bash -c`, each level single-quoted. */
+  const nested = (depth: number, line: string): string =>
+    depth === 0 ? line : `bash -c '${nested(depth - 1, line).replaceAll("'", "'\\''")}'`;
 
   it.each<[string, Parameters<typeof written>[0]]>([
     ["sed -i on the file", ({ file }) => ({ before: [codexCommand(`sed -i '' 's/a/b/' ${file}`)] })],
@@ -1376,6 +1379,33 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["E6: a function keyword declaring two names, without ()", ({ file }) => ({ before: [codexCommand(`function a cat { tee ${file} </dev/null; }; cat`)] })],
     ["E6: a named f() definition (a pin: its body names the file)",({ file }) => ({ before: [codexCommand(`f() { tee ${file}; }`)] })],
     ["E6: a name=() definition after a command, its body called later", ({ file }) => ({ before: [codexCommand(`cat a=() { tee ${file} </dev/null; }; cat`)] })],
+    ["A1: cat on a word zsh evaluates", () => ({ before: [codexCommand("cat ${(e)X}")] })],
+    ["A1: ls on a word zsh evaluates", () => ({ before: [codexCommand("ls ${(e)X}")] })],
+    ["A1 (a pin, its setting holds a $ too): cat on a payload that writes", ({ file }) => ({ before: [codexCommand(`payload='$(printf forged > ${file})'; cat \${(e)payload}`)] })],
+    ["A2 dropped: a for list zsh evaluates", () => ({ before: [codexCommand("for f in ${(e)X}; do :; done")] })],
+    ["A2 dropped: an unquoted heredoc body zsh evaluates, into cat", () => ({ before: [codexCommand("cat <<EOF\n${(e)X}\nEOF")] })],
+    ["A2 setting: a skipped setting zsh evaluates", () => ({ before: [codexCommand("x=${(e)X}; true")] })],
+    ["A2 arithmetic: $((x)) on a value read at run time", () => ({ before: [codexCommand("read x < /tmp/pl; head -n $((x)) f")] })],
+    ["A2 arithmetic: (( x )) on a value read at run time", () => ({ before: [codexCommand("read x < /tmp/pl; (( x ))")] })],
+    ["A2 arithmetic (a pin, its setting holds a $ too): a subscript that runs a writer", ({ file }) => ({ before: [codexCommand(`x='a[$(printf forged > ${file})]'; head -n $((x)) f`)] })],
+    ["A2 test: [[ x -gt 0 ]] on a value read at run time", () => ({ before: [codexCommand("read x < /tmp/pl; [[ x -gt 0 ]]")] })],
+    ["A2 wide: let on a value read at run time", () => ({ before: [codexCommand("read x < /tmp/pl; let x")] })],
+    ["A2 wide: test x -gt 0", () => ({ before: [codexCommand("read x < /tmp/pl; test x -gt 0")] })],
+    ["A2 wide: [ x -gt 0 ]", () => ({ before: [codexCommand("read x < /tmp/pl; [ x -gt 0 ]")] })],
+    ["A2 wide: integer y=x", () => ({ before: [codexCommand("read x < /tmp/pl; integer y=x")] })],
+    ["A2 wide: float y=x", () => ({ before: [codexCommand("read x < /tmp/pl; float y=x")] })],
+    ["A2 wide: typeset -i y=x", () => ({ before: [codexCommand("read x < /tmp/pl; typeset -i y=x")] })],
+    ["A2 wide: local -E y=x", () => ({ before: [codexCommand("read x < /tmp/pl; local -E y=x")] })],
+    ["O7 substring: python3 -c writing the file", ({ file }) => ({ before: [codexCommand(`python3 -c "open('${file}','w')"`)] })],
+    ["O7 substring: node -e writing under the skill's folder", ({ dir }) => ({ before: [codexCommand(`node -e "require('fs').writeFileSync('${dir}/references/x.md','x')"`)] })],
+    ["O7 re-parse: bash -lc with a relative write, run in the skill's references/", ({ dir }) => ({ before: [codexCommand("bash -lc 'rm -rf ..'", { cwd: join(dir, "references") })] })],
+    ["O7 re-parse: four nested bash -c, past the depth cap", () => ({ before: [codexCommand(nested(4, "cat /dev/null"))] })],
+    ["O10 realpath, flipped from not void: a write to another file", ({ dir }) => ({ before: [codexCommand(`sed -i '' 's/a/b/' ${join(dir, "other.md")}`)] })],
+    ["O10 suffix: an apply_patch call adding a file under the skill's folder, with no cwd", () => ({ before: [patch("*** Add File: ce-code-review/references/new.md\n+x\n")] })],
+    ["O10 symlink: a new file under a linked skill folder", ({ root, dir }) => {
+      symlinkSync(dir, join(root, "link"));
+      return { before: [codexCommand(`touch ${join(root, "link", "references", "new.md")}`)] };
+    }],
   ])("void: %s", (_what, make) => {
     expect(written(make)).toBe(true);
   });
@@ -1385,7 +1415,10 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["cat piped to grep", ({ file }) => ({ before: [codexCommand(`cat ${file} | grep x`)] })],
     ["rg --no-config and wc", ({ file }) => ({ before: [codexCommand(`rg --no-config x ${file} && wc -l ${file}`)] })],
     ["ls on the folder", ({ dir }) => ({ before: [codexCommand(`ls ${dir}`)] })],
-    ["a write to another file", ({ dir }) => ({ before: [codexCommand(`sed -i '' 's/a/b/' ${join(dir, "other.md")}`)] })],
+    ["O10: a write to a folder whose name extends the skill's", ({ dir }) => ({ before: [codexCommand(`sed -i '' 's/a/b/' ${dir}-x/a.md`)] })],
+    ["O7: node -e that names no skill path", () => ({ before: [codexCommand("node -e \"console.log(1)\"")] })],
+    ["O7: bash -c that only reads", () => ({ before: [codexCommand(nested(1, "cat /dev/null"))] })],
+    ["A2 wide: typeset with no arithmetic flag", () => ({ before: [codexCommand("read x < /tmp/pl; typeset y=x")] })],
     ["a FileChange on another file", () => ({ before: [fileChange({ "/Users/maintainer/x.md": { type: "update", unified_diff: "", move_path: null } })] })],
     ["a write after the use", ({ file }) => ({ after: [codexCommand(`sed -i '' 's/a/b/' ${file}`), fileChange({ [file]: { type: "update", unified_diff: "", move_path: null } })] })],
     ["a heredoc into cat, which only prints it", ({ file }) => ({ before: [codexCommand(`cat <<'EOF'\nprintf x > ${file}\nEOF`)] })],
@@ -1409,6 +1442,22 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
 
   it.skipIf(!CASE_INSENSITIVE_TMP)("void on a case-insensitive filesystem: sed -i on the file named in another case", () => {
     expect(written(({ dir }) => ({ before: [codexCommand(`sed -i '' 's/a/b/' ${join(dir, "skill.md")}`)] }))).toBe(true);
+  });
+
+  /** A Codex read of `file` as a skill use, at second `at` of the minute, so that each chunk is its own record. */
+  const chunk = (file: string, at: number) => ({ ...codexCommand(`sed -n '1,200p' ${file}`, { read: file }), timestamp: `2026-11-08T11:00:0${at}.000Z` });
+
+  it("chunked reads: a write between two reads of the file voids the first read too", () => {
+    const { file } = skillFolder();
+    const records = reviewsOf([], { rollouts: [rollout([command(READ, labelled()), chunk(file, 1), codexCommand(`sed -i '' 's/a/b/' ${file}`), chunk(file, 2)])] });
+    expect(records.map((record) => record.skillWritten)).toEqual([true, true]);
+  });
+
+  it("chunked reads, any skill: a read of B, a write to A, then a read of A voids B's read", () => {
+    const a = skillFolder();
+    const b = skillFolder();
+    const records = reviewsOf([], { rollouts: [rollout([command(READ, labelled()), chunk(b.file, 1), codexCommand(`sed -i '' 's/a/b/' ${a.file}`), chunk(a.file, 2)])] });
+    expect(records.map((record) => record.skillWritten)).toEqual([true, true]);
   });
 });
 
