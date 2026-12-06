@@ -318,11 +318,13 @@ function sedPrints(words) {
  * Whether a command only reads: on the allowlist, with no redirecting word
  * but a whole `2>/dev/null` or `2>&1`; `rg` with `--no-config`, since a
  * config file can add options, and with neither `--pre` nor `--hostname-bin`,
- * which run a program; `sed` printing line ranges.
+ * which run a program; `sed` printing line ranges. A word holding a `$` or a
+ * backtick, quoted or not, makes it not read-only: zsh can evaluate it, as in
+ * `cat ${(e)x}`, so it faces the other commands' tests.
  */
 function readsOnly([name, ...words]) {
   const rest = withoutQuiet(words);
-  if (rest.some((word) => word.includes(">"))) return false;
+  if (rest.some((word) => word.includes(">") || /[$`]/.test(word))) return false;
   if (name === "rg") return rest.includes("--no-config") && !rest.some((word) => word.startsWith("--pre") || word.startsWith("--hostname-bin"));
   return READ_ONLY.has(name) || (name === "sed" && sedPrints(rest));
 }
