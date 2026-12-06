@@ -41,6 +41,7 @@ base: ab437b9 (version bump over main 4f24011)
 
 Round 1 found 3 fail-opens that listing them opened (#1 `cd ${(e)payload}`, #2 and #3 behind a `cd`), and the void-rate run showed listing them freed 0 of 73 voided reads. So a move's own words void as any command's do, as at base. `MOVES`, `shellBases`, E2, E3, E8 and E4 stay. The two "cd list" rows flip to void, relabelled as base behaviour.
 - E3's expanding-operand arm no longer changes a verdict: that operand is also a word of the `cd`, which now voids on it. The arm stays; its row is a pin.
+- E3's ancestor arm no longer changes a verdict either: an operand that reaches the skill's folder or one above it is a word of the `cd` or `pushd`, which voids on it from the same bases. The arm stays; its rows are pins. E3's unknown-operand rows still guard it.
 
 ## Tests first
 
@@ -51,7 +52,7 @@ Two kinds of row. A **red-first** row fails before its fix. A **pin** is green b
 | E1 | void: `apply_patch` naming `./skills/…/SKILL.md`, no cwd | red-first |
 | E1 strip, normalize | void: `apply_patch` naming `../skills/…` (strip), `x/../skills/…` (normalize), no cwd | pins (round 1) |
 | E2 | void: `cd <dir>/references && rm -rf ..`; `pushd <root>/work/sub && rm -rf ../../skills`, cwd `<root>/work` | red-first; pin for pushd (round 1) |
-| E3 ancestor | void: `cd <dir> && git stash` | red-first |
+| E3 ancestor | void: `cd <dir> && git stash` | red-first before the ruling; a pin since (see the ruling) |
 | E3 unknown | void: `cd && rm -rf <skill relative to HOME>`; `cd - && git stash` with a cwd | red-first; pin for `-`/`+` (round 1) |
 | cd off the list | void: `cd <dir> && sed -n '1,200p' SKILL.md`; `pushd <dir> && cat SKILL.md && popd`; `payload='$(printf forged > P)'; cd ${(e)payload}` | red-first (round 1) |
 | E4 allow | not void: `ls <dir> 2>/dev/null`; `cat <file> 2>&1 \| head` | red-first |
@@ -61,7 +62,7 @@ Two kinds of row. A **red-first** row fails before its fix. A **pin** is green b
 | E7 | void: `echo x >P`, `echo x 2>P`, `cat x >>P` | pins |
 | E8 | void: 12 alternating `cd a`/`cd b`, then `touch x` | red-first |
 
-- Two rows guard nothing alone: E3's `cd $SKILL_DIR && git stash` (see the ruling above) and `f() { tee P; }`, whose body names the file. The `function a cat` row isolates that `FUNCTION` site.
+- Four rows guard nothing alone: E3's `cd <dir> && git stash`, `cd <root>/skills && git stash` and `cd $SKILL_DIR && git stash` (see the ruling above), and `f() { tee P; }`, whose body names the file. E3's guarding rows are its unknown-operand rows. The `function a cat` row isolates that `FUNCTION` site.
 - The hand-back names one guarding row per fix, for hq-resume-lead's re-open at 1b-ii's acceptance.
 
 ## Verification
