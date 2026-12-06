@@ -401,6 +401,17 @@ function shellBases(commands, cwd, file) {
   return { bases, reaches };
 }
 
+/** Commands that evaluate their words as arithmetic, where a value read at run time can run code. */
+const ARITHMETIC = new Set(["let", "test", "[", "integer", "float"]);
+/** Commands that type a variable: one given `-i`, `-E` or `-F` evaluates its values as arithmetic. */
+const TYPESETS = new Set(["typeset", "declare", "local", "export", "readonly"]);
+
+/** Whether a command evaluates arithmetic on its words, as `let x` or `typeset -i y=x` does. */
+function evaluatesArithmetic([name, ...words]) {
+  const command = basename(name);
+  return ARITHMETIC.has(command) || (TYPESETS.has(command) && words.some((word) => /^-[A-Za-z]*[iEF]/.test(word)));
+}
+
 /**
  * Whether an interpreter's words may write `file`: a word holding its
  * folder's path, the folder's name or `SKILL.md`, as inline code such as
@@ -424,7 +435,8 @@ function runsCode([name, ...words], bases, file, depth) {
  * closed: a line it cannot read whole (`shellCommands`'s `closed`), or a
  * command off the read-only list that takes text the scan cannot see, that
  * runs on a line whose `cd` may reach the file's folder (`shellBases`), that
- * runs code naming the file (`runsCode`), or with a word that names the file
+ * runs code naming the file (`runsCode`), that evaluates arithmetic on a
+ * value read at run time (`evaluatesArithmetic`), or with a word that names the file
  * from any base or that the shell would expand. Past `MAX_DEPTH` shells deep
  * it fails closed.
  */
@@ -435,6 +447,7 @@ function lineWrites(line, cwd, file, depth) {
   const { bases, reaches } = shellBases(commands, cwd, file);
   const namesFromABase = (part) => bases.some((base) => namesFile(part, base, file));
   return commands.some((words) => !readsOnly(words) && (reaches || takesHiddenText(words, heredoc) || runsCode(words, bases, file, depth)
+    || evaluatesArithmetic(words)
     || words.some((word) => EXPANDS.test(word) || [word, ...word.split(/[<>|&]+/)].some(namesFromABase))));
 }
 
