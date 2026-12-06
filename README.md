@@ -402,18 +402,31 @@ also have surrounding quotes.
   run, or from any thread under it, is a re-check, however the gate reaches
   that thread. No local Codex record is credited yet, since each fails
   `base not named`. Before that, it fails `skill file written before its
-  use` when any record of its thread, up to the use, may have written the
-  SKILL.md it read (a patch or command naming it, from its folder or any folder a
-  `cd` or `pushd` on its line moves to, other than a read-only `cat`, `head`,
-  `tail`, `grep`, `rg --no-config`, `wc`, `ls` or `sed -n` line range, each
-  allowed a `2>/dev/null` or `2>&1`; `cd`, `pushd` and `popd` are not
-  read-only; any other command on a line whose `cd` or `pushd` may reach the
-  skill's folder or one above it, or goes where the gate cannot tell, or
-  whose moves would give more than 64 folders to resolve from; a
-  command the gate cannot read, such as one with an unquoted `()`, a function
-  definition or a heredoc it is unsure of; or one that runs text it cannot see: a
-  heredoc's, `xargs`, or an interpreter given `-` or no script), and
-  `skill file not the bound performer's` unless that
+  use` when any record of its thread, up to the use, may have written
+  anything under the folder of the SKILL.md it read (a patch or command
+  naming a file under that folder, the folder or one above it, from its own
+  folder or any folder a `cd` or `pushd` on its line moves to, other than a
+  read-only `cat`, `head`, `tail`, `grep`, `rg --no-config`, `wc`, `ls` or
+  `sed -n` line range, each allowed a `2>/dev/null` or `2>&1`, with no word
+  holding a `$` or a backtick, which zsh can evaluate, as in `cat ${(e)x}`;
+  `cd`, `pushd` and `popd` are not read-only; any other command on a line
+  whose `cd` or `pushd` may reach the skill's folder or one above it, or goes
+  where the gate cannot tell, or whose moves would give more than 64 folders
+  to resolve from; an interpreter with a word holding the folder's path, its
+  name or `SKILL.md`, as inline code can, or a shell's `-c` code that would
+  void as a line of its own, up to three shells deep; a command that
+  evaluates arithmetic, which can run code from a value read at run time:
+  `let`, `test`, `[`, `integer`, `float`, or a `typeset`, `declare`, `local`,
+  `export` or `readonly` given `-i`, `-E` or `-F`; a command the gate cannot
+  read, such as one with an unquoted `()`, a function definition or a heredoc
+  it is unsure of, or on a line with text the shell may evaluate that no
+  command holds: a `$` or a backtick in a `for` list, a `case` word, an
+  array, an unquoted heredoc's body or a skipped `NAME=value` setting,
+  arithmetic in `$((` or `((`, or a `[[` test; or one that runs text it
+  cannot see: a heredoc's, `xargs`, or an interpreter given `-` or no
+  script). A skill may be read in chunks, so once a Codex call fails so,
+  every Codex call before it in its thread does too, whatever skill it read.
+  It fails `skill file not the bound performer's` unless that
   file is the bound skill's SKILL.md in the folder its binding's `source` names.
   With no full review the line is
   `fail no creditable full review of <head> (<n> review calls, none credited: <reason>, ...)`.
@@ -586,6 +599,24 @@ lets a consuming repo name the commit it pins by its version.
   anchor re-merged with `M`. So a lead re-check that reads only
   the copied commit unlocks it. The remedy is the lead's own full review at
   the head, which credits coverage with no carried link.
+- **The skill-write window sees only the reviewer's own thread.** A review
+  runs fresh in a child thread, so a write in the author's thread or the
+  parent thread, before the child starts, does not void the child's read.
+- **An indirect writer keeps the read when no word on its line names the
+  skill's folder**: a `git checkout` or a `patch <` run from a folder above
+  the skill, or a plugin update made outside the thread.
+- **A thread reached through a link whose resolved file name is not a
+  rollout's escapes the re-check tag.** While a thread under a
+  `--codex-rollout` run is lost, every Codex thread is tagged as a re-check
+  by its rollout file name, so such a thread is not tagged.
+- **A late `+1` reaction can pass a bot's line for a newer head** (GRO-84).
+  A reaction names no head, so one given for an older head after the newer
+  head's earliest check suite counts for the newer head.
+- **Inline code that builds the skill's path keeps the read.** The
+  interpreter test matches the folder's path, its name and `SKILL.md` as
+  text, so code that assembles them (`'SKI'+'LL.md'`, `path.join`) is missed,
+  as is the inline code of a command not on the interpreter list (`perl -e`,
+  `ruby -e`) and what a script file holds.
 
 ## History
 
