@@ -166,11 +166,11 @@ const heredocCommands = (body) => {
 
 /**
  * A shell line's commands as text, read left to right (`found`), and whether
- * the line closed every quote and frame it opened (`closed`). Three more say
+ * the line closed every quote and frame it opened (`closed`). Four more say
  * what the caller cannot see in it: `lost`, a `>` in text read as no
  * command's, as after a compound command in `(cat x) > f`, `{ printf x; } >
  * f` or `done > f`, so the file it writes is named by no command;
- * `heredoc`, a heredoc that feeds text to a command; and `unsure`, an
+ * `heredoc`, a heredoc that feeds text to a command; `unsure`, an
  * unquoted `()`, a function definition or a heredoc operator it may
  * misread (`scan`); and `evaluates`, text no command holds that the shell
  * may evaluate at run time: dropped text holding a `$` or a backtick (a

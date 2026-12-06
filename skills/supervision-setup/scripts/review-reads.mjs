@@ -373,7 +373,8 @@ function namesFile(path, cwd, file) {
   const tail = posix.normalize(path).replace(/^(?:\.\.?\/)+/, "");
   if (["", ".", ".."].includes(tail)) return false;
   const lead = tail.split("/");
-  return file.endsWith(`/${tail}`) || lead.some((_, k) => lead.slice(0, k + 1).join("/") === folder.split("/").slice(-(k + 1)).join("/"));
+  const folders = folder.split("/");
+  return file.endsWith(`/${tail}`) || lead.some((_, k) => lead.slice(0, k + 1).join("/") === folders.slice(-(k + 1)).join("/"));
 }
 
 /**

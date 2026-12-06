@@ -125,7 +125,7 @@ export function commandCwd(item) {
  * it (`realpathSync.native`), so a name typed in another case on a
  * case-insensitive volume gives the same path; null when it is relative and
  * the command has no working folder. A path that does not exist, such as a
- * new file, is its nearest existing folder so resolved with the rest
+ * new file, resolves as its nearest existing folder does, with the rest
  * appended, so a new file under a linked folder resolves through the link.
  */
 export function resolvedFile(path, cwd) {
