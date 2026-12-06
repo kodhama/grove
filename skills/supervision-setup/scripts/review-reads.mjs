@@ -357,18 +357,23 @@ function takesHiddenText([name, ...rest], heredoc) {
 }
 
 /**
- * Whether a path names `file` or a folder above it, resolved against `cwd`;
- * a relative one names it too when `file` ends with it, normalized and with
- * its leading `./` and `../` segments dropped, since a `cd` may have moved
- * the shell. A tail left empty, `.` or `..` is only resolved.
+ * Whether a path names anything under `file`'s folder, or that folder or one
+ * above it, resolved against `cwd`; a relative one names it too when `file`
+ * ends with it, or when its leading segments are the folder's trailing ones
+ * (`ce-code-review/references/x.md`), normalized and with its leading `./`
+ * and `../` segments dropped, since a `cd` may have moved the shell. A tail
+ * left empty, `.` or `..` is only resolved.
  */
 function namesFile(path, cwd, file) {
   if (typeof path !== "string" || path === "" || file === null) return false;
+  const folder = dirname(file);
   const real = resolvedFile(path, cwd);
-  if (real !== null && (file === real || file.startsWith(real.endsWith("/") ? real : `${real}/`))) return true;
+  if (real !== null && (real.startsWith(`${folder}/`) || file.startsWith(real.endsWith("/") ? real : `${real}/`))) return true;
   if (isAbsolute(path)) return false;
   const tail = posix.normalize(path).replace(/^(?:\.\.?\/)+/, "");
-  return !["", ".", ".."].includes(tail) && file.endsWith(`/${tail}`);
+  if (["", ".", ".."].includes(tail)) return false;
+  const lead = tail.split("/");
+  return file.endsWith(`/${tail}`) || lead.some((_, k) => lead.slice(0, k + 1).join("/") === folder.split("/").slice(-(k + 1)).join("/"));
 }
 
 /**

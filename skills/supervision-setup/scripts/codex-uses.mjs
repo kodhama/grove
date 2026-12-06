@@ -68,7 +68,7 @@
  * KTD1, KTD2, KTD7 and U2.
  */
 import { globSync, realpathSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SHELL_COULD_NOT_RUN, SHELL_OWN_ERROR, shellUses } from "./shell-uses.mjs";
 
@@ -124,15 +124,19 @@ export function commandCwd(item) {
  * through symbolic links where it exists, in the case the filesystem stores
  * it (`realpathSync.native`), so a name typed in another case on a
  * case-insensitive volume gives the same path; null when it is relative and
- * the command has no working folder.
+ * the command has no working folder. A path that does not exist, such as a
+ * new file, is its nearest existing folder so resolved with the rest
+ * appended, so a new file under a linked folder resolves through the link.
  */
 export function resolvedFile(path, cwd) {
   if (!isAbsolute(path) && cwd === null) return null;
   const resolved = resolve(cwd ?? "/", path);
-  try {
-    return realpathSync.native(resolved);
-  } catch {
-    return resolved;
+  for (let above = resolved; ; above = dirname(above)) {
+    try {
+      return join(realpathSync.native(above), relative(above, resolved));
+    } catch {
+      if (above === dirname(above)) return resolved;
+    }
   }
 }
 
