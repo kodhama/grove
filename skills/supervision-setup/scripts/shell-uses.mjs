@@ -148,6 +148,8 @@ const HEREDOC = /(?<!<)<<(?!<)(-?)[ \t]*(\\?)(['"]?)([^\s'"\\;&|<>()]+)\3/g;
 
 /** Where an unquoted heredoc's body stood: its commands are read there. */
 const HEREDOC_MARK = "\uE000";
+/** What marks text the shell may evaluate at run time: a `$` or a backtick. */
+const EVALUATED = /[$`]/;
 
 /**
  * The commands an unquoted heredoc's body runs, read as the shell expands
@@ -158,8 +160,8 @@ const HEREDOC_MARK = "\uE000";
  * them.
  */
 const heredocCommands = (body) => {
-  const { found, closed, lost, unsure } = scan(body, true);
-  return { commands: closed ? found.slice(1) : [], lost, unsure };
+  const { found, closed, lost, unsure, evaluates } = scan(body, true);
+  return { commands: closed ? found.slice(1) : [], lost, unsure, evaluates: evaluates || EVALUATED.test(found[0]) };
 };
 
 /**
@@ -170,7 +172,10 @@ const heredocCommands = (body) => {
  * f` or `done > f`, so the file it writes is named by no command;
  * `heredoc`, a heredoc that feeds text to a command; and `unsure`, an
  * unquoted `()`, a function definition or a heredoc operator it may
- * misread (`scan`). A heredoc's body is
+ * misread (`scan`); and `evaluates`, text no command holds that the shell
+ * may evaluate at run time: dropped text holding a `$` or a backtick (a
+ * `for` list, a `case` word, an array, an unquoted heredoc's body),
+ * arithmetic (`$((`, `((`) or a `[[` test. A heredoc's body is
  * read on its own, where it stood: an unquoted one's for the commands it
  * expands, any other's dropped; a `<<<` here-string is no heredoc.
  * Outside quotes `&&`, `||`, `;`, `|&`, a `|` or `&` that is not part of a
@@ -295,6 +300,7 @@ function scan(line, heredoc = false) {
   const found = [""];
   let lost = false;
   let unsure = unsureHeredoc;
+  let evaluates = false;
   // A frame is the line itself, a `$(` or backtick (`at` its command's
   // index), or arithmetic (`at` null: its text belongs to no command).
   // `parens` holds each open `(`: a subshell's or a word's, such as an
@@ -318,6 +324,7 @@ function scan(line, heredoc = false) {
   const add = (chars) => {
     const frame = frames.at(-1);
     if (frame.at !== null && !frame.skip && !inPattern(frame)) found[frame.at] += chars;
+    else evaluates ||= EVALUATED.test(chars);
   };
   // A command starts: in a frame that holds commands, at a new index.
   const next = () => {
@@ -347,6 +354,7 @@ function scan(line, heredoc = false) {
   // Arithmetic holds no command, so its frame has no index.
   const push = (kind) => {
     const at = kind === "arithmetic" || kind === "arithmetic-command" ? null : 0;
+    evaluates ||= at === null;
     frames.push(frameOf(kind, at, quote === '"'));
     quote = "";
     if (at !== null) next();
@@ -397,6 +405,7 @@ function scan(line, heredoc = false) {
       // A `[[` test runs no command up to its `]]`, though a `$(` in it does.
       ended(frame);
       frame.test = true;
+      evaluates = true;
       return 2;
     }
     if (wordAt(i, "case")) {
@@ -427,6 +436,7 @@ function scan(line, heredoc = false) {
       found.push(...body.commands);
       lost ||= body.lost;
       unsure ||= body.unsure;
+      evaluates ||= body.evaluates;
       continue;
     }
     if (!quote && wordStart && frame.braces === 0 && frame.at !== null && !NOT_A_WORD.test(char)) {
@@ -497,6 +507,7 @@ function scan(line, heredoc = false) {
     } else if (frame.parens.at(-1) === "array" && char !== ")") {
       // An array's words, as in `a=(x y)`, are no commands, on any line.
       wordStart = /\s/.test(char);
+      evaluates ||= EVALUATED.test(char);
     } else if (char === "(" && /[<>]/.test(text[i - 1]) && frame.at !== null) {
       // A process substitution, `<(…)` or `>(…)`, runs a command as `$(` does.
       push("substitution");
@@ -552,7 +563,7 @@ function scan(line, heredoc = false) {
       wordStart = /\s/.test(char);
     }
   }
-  return { found, closed: frames.length === 1 && quote === (heredoc ? '"' : "") && frames[0].braces === 0, lost, heredoc: fed, unsure };
+  return { found, closed: frames.length === 1 && quote === (heredoc ? '"' : "") && frames[0].braces === 0, lost, heredoc: fed, unsure, evaluates };
 }
 
 /**
@@ -600,12 +611,16 @@ function shellWords(part) {
  * when it leaves a quote or a frame open, when a `>` redirects no command
  * (`lost`), when it holds an unquoted `()` anywhere, a function definition
  * or a heredoc operator that may sit in a comment or a quote, or ends at a trimmed delimiter line
- * (`unsure`), or when it yields no command and is more than blanks and
- * comments; and with `heredoc`. `commands` does not depend on `unsure`.
+ * (`unsure`), when it holds text the shell may evaluate at run time
+ * (`evaluates`) or skips a setting holding a `$` or a backtick, or when it
+ * yields no command and is more than blanks and comments; and with
+ * `heredoc`. `commands` depends on neither `unsure` nor `evaluates`.
  */
 export function shellCommands(line) {
+  let evaluatedSetting = false;
   const command = (words) => {
     const start = words.findIndex((word) => !SETTING.test(word));
+    evaluatedSetting ||= words.slice(0, start < 0 ? words.length : start).some((word) => EVALUATED.test(word));
     if (start < 0) return [];
     const [first, ...rest] = words.slice(start);
     const name = first.replace(/^\(+|\)+$/g, "");
@@ -616,10 +631,10 @@ export function shellCommands(line) {
     }
     return [[name, ...rest], ...(run < rest.length ? command(rest.slice(run)) : [])];
   };
-  const { found, closed, lost, heredoc, unsure } = commandTexts(line);
+  const { found, closed, lost, heredoc, unsure, evaluates } = commandTexts(line);
   const commands = found.flatMap((part) => command(shellWords(part).filter(Boolean))).filter((words) => words.length > 0);
   const empty = commands.length === 0 && !/^(?:[ \t]*(?:#.*)?(?:\n|$))*$/.test(line);
-  return { commands, closed: closed && !lost && !unsure && !empty, heredoc };
+  return { commands, closed: closed && !lost && !unsure && !evaluates && !evaluatedSetting && !empty, heredoc };
 }
 
 /**
