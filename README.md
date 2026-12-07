@@ -620,8 +620,11 @@ lets a consuming repo name the commit it pins by its version.
 - **A wrapper hides a shell, an interpreter or an arithmetic command.** The
   inline-code and arithmetic tests read only a command's first word, so
   `nohup`, `exec`, `command`, `builtin`, `timeout`, `nice`, `sudo` or
-  `noglob` before a shell, an interpreter or an arithmetic command keeps the
-  read.
+  `noglob` before a shell, an interpreter, `let`, `test`, `integer`, `float`
+  or an arithmetic `typeset` keeps the read.
+- **`chdir`, `builtin cd` and `noglob cd` are not read as moves.** Only a
+  first word `cd` or `pushd` adds a folder to resolve from, so
+  `chdir <dir> && rm -rf ../../skills` keeps the read.
 - **Some zsh builtins evaluate math and are not on the arithmetic list.**
   `shift`, `printf` with a numeric format such as `%d`, `return`, `exit`,
   `break`, `continue` and `repeat` can run code from a value read at run
@@ -633,10 +636,11 @@ lets a consuming repo name the commit it pins by its version.
   `<skill>/references/x.md` or `skills/<skill>/references/x.md`, is caught.
 - **A command substitution in a read-only command's words keeps the read.**
   The scan lifts `$( )` and backticks out as commands of their own before the
-  `$` test sees the word, so `sed -n $(printf -- -i.bak) 1p SKILL.md` keeps
-  the read, though it edits the file.
+  `$` test sees the word, so `sed -n $(cat /tmp/flags) 1p SKILL.md`, run in
+  the skill's folder, keeps the read, though the file can hold `-i`.
 - **`eval` is not parsed again.** Its quoted code is one word, so
-  `eval 'echo x > SKILL.md'` keeps the read.
+  `eval 'echo x > /path/to/<skill>/SKILL.md'`, run from another folder,
+  keeps the read.
 - **Two shell forms hide a writer from the reader.** An escaped `<<`
   (`cat \<<EOF`) makes the next lines read as a heredoc body, and zsh's
   `=( )` reads as a plain word, so a writer inside it keeps the read.

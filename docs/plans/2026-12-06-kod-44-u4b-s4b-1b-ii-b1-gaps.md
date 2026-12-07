@@ -86,14 +86,16 @@ The estimate of ~105 code plus README was low: they came to 208 lines at the gat
 ## Review round 1: deferred to the next slice, before credit
 
 Ruled (b): the docs name these now; the code fixes land with GRO-91, before b3's credit.
-- **#3** A wrapper before a shell, an interpreter or an arithmetic command (`nohup`, `exec`, `command`, `builtin`, `timeout`, `nice`, `sudo`, `noglob`) hides it from O7 and A2: both test only a command's first word.
+- **#3** A wrapper before a shell, an interpreter, `let`, `test`, `integer`, `float` or an arithmetic `typeset` (`nohup`, `exec`, `command`, `builtin`, `timeout`, `nice`, `sudo`, `noglob`) hides it from O7 and A2: both test only a command's first word.
 - **#2** zsh builtins that evaluate math are not on the arithmetic list: `shift`, `printf %d`, `return`, `exit`, `break`, `continue`, `repeat`.
 - **#1, #4** Rows: `zsh -c` and `sh -c`, three nested shells not void, and `runsCode`'s fallback with no known skill file.
 - **#5** A shell's `-c` re-parse also reads `$0` and the positional words as code, so `bash -c '…' test` voids. Kept as an over-void.
 
 Re-check (at 20d1135) found two more in b1's classes, named in Known gaps; their code fixes join #3 and #2:
-- A `$( )` or backtick inside a read-only command's words is lifted out before A1's `$` test, so `sed -n $(printf -- -i.bak) 1p SKILL.md` keeps the read.
+- A `$( )` or backtick inside a read-only command's words is lifted out before A1's `$` test, so `sed -n $(cat /tmp/flags) 1p SKILL.md`, run in the skill's folder, keeps the read.
 - `eval`'s quoted code is not re-parsed (O7 covers `-c` shells only).
+
+Re-check 2 (at 1ec5a38) found one more, from 1b-ii-a and named in Known gaps: `chdir`, `builtin cd` and `noglob cd` add no base (`MOVES` is `cd` and `pushd` only), so `chdir <dir> && rm -rf ../../skills` keeps the read. Its slice is for the lead to rule.
 Two of GRO-91's shell-reader forms still hide a writer at 20d1135 and are named in Known gaps: an escaped `<<` and zsh's `=( )`. The arithmetic `<<` (`$((1<<n))`) now voids through A2 core. Their fix stays with GRO-91.
 
 ## Open (conservative choice taken)
