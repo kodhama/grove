@@ -26,7 +26,7 @@ base: 023a18f (version bump over main 873f865)
 - **O7. A shell's `-c` code is re-parsed. Other interpreters' code gets a substring test.**
   - Extract `writes()`'s command branch into `lineWrites(line, cwd, file, depth)`. For `bash`, `sh` or `zsh` with an option matching `/^-[^-]*c/`, each later non-option word is re-run through it from every base. Past depth 3 it returns true.
   - Every `INTERPRETERS` command (shells too) voids when a word contains the skill folder's path, its name or `SKILL.md`.
-  - Re-parsing catches relative writes that the substring misses (`bash -lc 'rm -rf ..'` run in `references/`). Both tests add to the outer word tests and relax none of them.
+  - Re-parsing catches relative writes that the substring misses (`bash -lc 'rm -rf skills'` run in the skill's root; the same `rm -rf ..` run in `references/` is also caught by O10). Both tests add to the outer word tests and relax none of them.
   - **Residual, for Known gaps:** code that builds the path (`'SKI'+'LL.md'`, `path.join`), inline code of commands outside `INTERPRETERS` (`perl -e`, `ruby -e`), and a script file's contents.
 - **O10. `namesFile` tests "under `dirname(file)`".**
   - Realpath test: `real` is the folder or under `${folder}/`, or a folder above the file, as today.
@@ -54,7 +54,7 @@ base: 023a18f (version bump over main 873f865)
 | A2 arithmetic | void: `read x < /tmp/pl; head -n $((x)) f`; `read x < /tmp/pl; (( x ))`; pin: the ruling's `x='a[$(…)]'; head -n $((x)) f` | red-first |
 | A2 test, let | void: `read x < /tmp/pl; [[ x -gt 0 ]]`; `read x < /tmp/pl; let x` | red-first |
 | O7 substring | void: `python3 -c "open('<file>','w')"`; `node -e "…writeFileSync('<dir>/references/x.md')"`; not void: `node -e "console.log(1)"` | red-first |
-| O7 re-parse | void: `bash -lc 'rm -rf ..'`, cwd `<dir>/references` | red-first |
+| O7 re-parse | void: `bash -lc 'rm -rf skills'`, cwd `<root>` (the skill's root); pin: `bash -lc 'rm -rf ..'`, cwd `<dir>/references` (O10 also holds it) | red-first; pin |
 | O10 realpath | flip `not void: a write to another file` (`<dir>/other.md`) to void; not void: `sed -i … <dir>-x/a.md` (no `/` slip) | red-first; pin |
 | O10 suffix | void: `apply_patch` adding `ce-code-review/references/new.md`, no cwd | red-first |
 | O10 symlink | void: `touch <root>/link/references/new.md`, `link` → `<dir>` | red-first |
@@ -62,7 +62,7 @@ base: 023a18f (version bump over main 873f865)
 
 ## Verification
 
-- `npm run typecheck`. Then the targeted file: `npx vitest run test/supervision-review-reads.test.ts test/codex-uses*`. `resolvedFile` is shared, so its tests run too. Then `npm test` once.
+- `npm run typecheck`. Then the targeted file: `npx vitest run test/supervision-review-reads.test.ts test/supervision-receipt-check.test.ts`. `resolvedFile` is shared, so its tests run too. Then `npm test` once.
 - Revert each arm alone and run the table: only its own rows go red.
 
 ## Void rate (hand-back only)
@@ -86,10 +86,15 @@ The estimate of ~105 code plus README was low: they came to 208 lines at the gat
 ## Review round 1: deferred to the next slice, before credit
 
 Ruled (b): the docs name these now; the code fixes land with GRO-91, before b3's credit.
-- **#3** A wrapper before a shell, an interpreter, `let` or `test` (`nohup`, `exec`, `command`, `builtin`, `timeout`, `nice`, `sudo`, `noglob`) hides it from O7 and A2: both test only a command's first word.
+- **#3** A wrapper before a shell, an interpreter or an arithmetic command (`nohup`, `exec`, `command`, `builtin`, `timeout`, `nice`, `sudo`, `noglob`) hides it from O7 and A2: both test only a command's first word.
 - **#2** zsh builtins that evaluate math are not on the arithmetic list: `shift`, `printf %d`, `return`, `exit`, `break`, `continue`, `repeat`.
 - **#1, #4** Rows: `zsh -c` and `sh -c`, three nested shells not void, and `runsCode`'s fallback with no known skill file.
 - **#5** A shell's `-c` re-parse also reads `$0` and the positional words as code, so `bash -c '…' test` voids. Kept as an over-void.
+
+Re-check (at 20d1135) found two more in b1's classes, named in Known gaps; their code fixes join #3 and #2:
+- A `$( )` or backtick inside a read-only command's words is lifted out before A1's `$` test, so `sed -n $(printf -- -i.bak) 1p SKILL.md` keeps the read.
+- `eval`'s quoted code is not re-parsed (O7 covers `-c` shells only).
+Two of GRO-91's shell-reader forms still hide a writer at 20d1135 and are named in Known gaps: an escaped `<<` and zsh's `=( )`. The arithmetic `<<` (`$((1<<n))`) now voids through A2 core. Their fix stays with GRO-91.
 
 ## Open (conservative choice taken)
 
