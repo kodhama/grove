@@ -324,11 +324,13 @@ function sedPrints(words) {
  * config file can add options, and with neither `--pre` nor `--hostname-bin`,
  * which run a program; `sed` printing line ranges. A word holding a `$` or a
  * backtick, quoted or not, makes it not read-only: zsh can evaluate it, as in
- * `cat ${(e)x}`, so it faces the other commands' tests.
+ * `cat ${(e)x}`, so it faces the other commands' tests. So does a `$( )` or
+ * backtick substitution the scan lifted out of its words (`substituted`),
+ * whose output becomes words, as in `sed -n $(cat f) 1p SKILL.md`.
  */
-function readsOnly([name, ...words]) {
+function readsOnly([name, ...words], substituted = false) {
   const rest = withoutQuiet(words);
-  if (rest.some((word) => word.includes(">") || /[$`]/.test(word))) return false;
+  if (substituted || rest.some((word) => word.includes(">") || /[$`]/.test(word))) return false;
   if (name === "rg") return rest.includes("--no-config") && !rest.some((word) => word.startsWith("--pre") || word.startsWith("--hostname-bin"));
   return READ_ONLY.has(name) || (name === "sed" && sedPrints(rest));
 }
@@ -496,11 +498,11 @@ function runsCode([name, ...words], bases, file, depth) {
  */
 function lineWrites(line, cwd, file, depth) {
   if (depth > MAX_DEPTH) return true;
-  const { commands, closed, heredoc } = shellCommands(line);
+  const { commands, substituted, closed, heredoc } = shellCommands(line);
   if (!closed) return true;
   const { bases, reaches } = shellBases(commands, cwd, file);
   const namesFromABase = (part) => bases.some((base) => namesFile(part, base, file));
-  return commands.some((words) => !readsOnly(words) && (reaches || takesHiddenText(words, heredoc)
+  return commands.some((words, at) => !readsOnly(words, substituted[at]) && (reaches || takesHiddenText(words, heredoc)
     || runsFrom(words).some((run) => runsCode(run, bases, file, depth) || evaluatesArithmetic(run))
     || words.some((word) => EXPANDS.test(word) || [word, ...word.split(/[<>|&]+/)].some(namesFromABase))));
 }

@@ -160,8 +160,8 @@ const EVALUATED = /[$`]/;
  * them.
  */
 const heredocCommands = (body) => {
-  const { found, closed, lost, unsure, evaluates } = scan(body, true);
-  return { commands: closed ? found.slice(1) : [], lost, unsure, evaluates: evaluates || EVALUATED.test(found[0]) };
+  const { found, held, closed, lost, unsure, evaluates } = scan(body, true);
+  return { commands: closed ? found.slice(1) : [], held: closed ? held.slice(1) : [], lost, unsure, evaluates: evaluates || EVALUATED.test(found[0]) };
 };
 
 /**
@@ -298,6 +298,9 @@ function readHeredocs(line) {
 function scan(line, heredoc = false) {
   const { text, bodies, fed, unsure: unsureHeredoc } = readHeredocs(line);
   const found = [""];
+  // Whether each command's words held a `$(` or backtick substitution, which
+  // the scan lifts out as a command of its own: its output becomes words.
+  const held = [false];
   let lost = false;
   let unsure = unsureHeredoc;
   let evaluates = false;
@@ -329,7 +332,10 @@ function scan(line, heredoc = false) {
   // A command starts: in a frame that holds commands, at a new index.
   const next = () => {
     const frame = frames.at(-1);
-    if (frame.at !== null) frame.at = found.push("") - 1;
+    if (frame.at !== null) {
+      frame.at = found.push("") - 1;
+      held[frame.at] = false;
+    }
     Object.assign(frame, { command: true, skip: false, arithmetic: false, test: false });
     wordStart = true;
   };
@@ -351,8 +357,11 @@ function scan(line, heredoc = false) {
     pattern.lastIndex = i;
     return pattern.exec(text)?.[0];
   };
-  // Arithmetic holds no command, so its frame has no index.
-  const push = (kind) => {
+  // Arithmetic holds no command, so its frame has no index. A `$(` or
+  // backtick (`lifted`) marks the command whose words it sits in.
+  const push = (kind, lifted = false) => {
+    const parent = frames.at(-1);
+    if (lifted && parent.at !== null) held[parent.at] = true;
     const at = kind === "arithmetic" || kind === "arithmetic-command" ? null : 0;
     evaluates ||= at === null;
     frames.push(frameOf(kind, at, quote === '"'));
@@ -434,6 +443,7 @@ function scan(line, heredoc = false) {
     if (char === HEREDOC_MARK) {
       const body = heredocCommands(bodies.shift());
       found.push(...body.commands);
+      held.push(...body.held);
       lost ||= body.lost;
       unsure ||= body.unsure;
       evaluates ||= body.evaluates;
@@ -466,10 +476,10 @@ function scan(line, heredoc = false) {
       }
     } else if (char === "`") {
       if (!quote && frame.kind === "backtick") pop();
-      else push("backtick");
+      else push("backtick", true);
     } else if (char === "$" && after === "(") {
       i++;
-      push(text[i + 1] === "(" ? "arithmetic" : "substitution");
+      push(text[i + 1] === "(" ? "arithmetic" : "substitution", text[i + 1] !== "(");
     } else if (quote === '"') {
       if (char === '"' && frame.kind !== "heredoc") quote = "";
       add(char);
@@ -563,7 +573,7 @@ function scan(line, heredoc = false) {
       wordStart = /\s/.test(char);
     }
   }
-  return { found, closed: frames.length === 1 && quote === (heredoc ? '"' : "") && frames[0].braces === 0, lost, heredoc: fed, unsure, evaluates };
+  return { found, held, closed: frames.length === 1 && quote === (heredoc ? '"' : "") && frames[0].braces === 0, lost, heredoc: fed, unsure, evaluates };
 }
 
 /**
@@ -613,8 +623,13 @@ function shellWords(part) {
  * or a heredoc operator that may sit in a comment or a quote, or ends at a trimmed delimiter line
  * (`unsure`), when it holds text the shell may evaluate at run time
  * (`evaluates`) or skips a setting holding a `$` or a backtick, or when it
- * yields no command and is more than blanks and comments; and with
- * `heredoc`. `commands` depends on neither `unsure` nor `evaluates`.
+ * yields no command and is more than blanks and comments; with
+ * `heredoc`; and with `substituted`, one flag per command, true when its
+ * words held a `$(` or backtick substitution, lifted out as a command of
+ * its own, whose output the shell splits into its words. A process
+ * substitution's `<(` or `>(` is lifted too, but gives a path, not words,
+ * so it does not mark its command. `commands` depends on neither `unsure`
+ * nor `evaluates`.
  */
 export function shellCommands(line) {
   let evaluatedSetting = false;
@@ -631,10 +646,12 @@ export function shellCommands(line) {
     }
     return [[name, ...rest], ...(run < rest.length ? command(rest.slice(run)) : [])];
   };
-  const { found, closed, lost, heredoc, unsure, evaluates } = commandTexts(line);
-  const commands = found.flatMap((part) => command(shellWords(part).filter(Boolean))).filter((words) => words.length > 0);
+  const { found, held, closed, lost, heredoc, unsure, evaluates } = commandTexts(line);
+  const read = found.flatMap((part, at) => command(shellWords(part).filter(Boolean))
+    .filter((words) => words.length > 0).map((words) => ({ words, substituted: held[at] === true })));
+  const commands = read.map(({ words }) => words);
   const empty = commands.length === 0 && !/^(?:[ \t]*(?:#.*)?(?:\n|$))*$/.test(line);
-  return { commands, closed: closed && !lost && !unsure && !evaluates && !evaluatedSetting && !empty, heredoc };
+  return { commands, substituted: read.map(({ substituted }) => substituted), closed: closed && !lost && !unsure && !evaluates && !evaluatedSetting && !empty, heredoc };
 }
 
 /**
