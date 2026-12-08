@@ -1401,6 +1401,8 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["O7 re-parse (a pin since O10: its word resolves under the folder): bash -lc with a relative write, run in the skill's references/", ({ dir }) => ({ before: [codexCommand("bash -lc 'rm -rf ..'", { cwd: join(dir, "references") })] })],
     ["O7 re-parse: bash -lc with a relative write above the skill, run in its root", ({ root }) => ({ before: [codexCommand("bash -lc 'rm -rf skills'", { cwd: root })] })],
     ["O7 re-parse: four nested bash -c, past the depth cap", () => ({ before: [codexCommand(nested(4, "cat /dev/null"))] })],
+    ["#1 re-parse: zsh -c with a relative write above the skill, run in its root", ({ root }) => ({ before: [codexCommand("zsh -c 'rm -rf skills'", { cwd: root })] })],
+    ["#1 re-parse: sh -c with a relative write above the skill, run in its root", ({ root }) => ({ before: [codexCommand("sh -c 'rm -rf skills'", { cwd: root })] })],
     ["#3 wrapper: nohup bash -lc with a relative write above the skill, run in its root", ({ root }) => ({ before: [codexCommand("nohup bash -lc 'rm -rf skills'", { cwd: root })] })],
     ["#3 wrapper: sudo noglob zsh -c with a relative write above the skill, run in its root", ({ root }) => ({ before: [codexCommand("sudo noglob zsh -c 'rm -rf skills'", { cwd: root })] })],
     ["#3 wrapper: timeout 60 python3 -c writing the file", ({ file }) => ({ before: [codexCommand(`timeout 60 python3 -c "open('${file}','w')"`)] })],
@@ -1434,6 +1436,7 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["O10: a write to a folder whose name extends the skill's", ({ dir }) => ({ before: [codexCommand(`sed -i '' 's/a/b/' ${dir}-x/a.md`)] })],
     ["O7: node -e that names no skill path", () => ({ before: [codexCommand("node -e \"console.log(1)\"")] })],
     ["O7: bash -c that only reads", () => ({ before: [codexCommand(nested(1, "cat /dev/null"))] })],
+    ["#4 depth: three nested bash -c that only read, at the depth cap", () => ({ before: [codexCommand(nested(3, "cat /dev/null"))] })],
     ["A2 wide: typeset with no arithmetic flag", () => ({ before: [codexCommand("read x < /tmp/pl; typeset y=x")] })],
     ["#2 printf: a %s format, no numeric conversion", () => ({ before: [codexCommand("read x < /tmp/pl; printf '%s\\n' x")] })],
     ["#2 printf: a %d format with no argument after it", () => ({ before: [codexCommand("printf %d")] })],
@@ -1461,6 +1464,15 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
 
   it.skipIf(!CASE_INSENSITIVE_TMP)("void on a case-insensitive filesystem: sed -i on the file named in another case", () => {
     expect(written(({ dir }) => ({ before: [codexCommand(`sed -i '' 's/a/b/' ${join(dir, "skill.md")}`)] }))).toBe(true);
+  });
+
+  it("#4 runsCode's fallback: with no known skill file, inline code naming SKILL.md voids the read, and code naming none does not", () => {
+    const use = codexCommand("cat ce-code-review/SKILL.md", { read: "ce-code-review/SKILL.md" });
+    const after = (line: string) => reviewsOf([], { rollouts: [rollout([codexCommand(line), command(READ, labelled()), use])] })[0];
+    const named = after("python3 -c \"open('x/SKILL.md','w')\"");
+    expect(named?.skillFile).toBeNull();
+    expect(named?.skillWritten).toBe(true);
+    expect(after("python3 -c \"print(1)\"")?.skillWritten).toBe(false);
   });
 
   /** A Codex read of `file` as a skill use, at second `at` of the minute, so that each chunk is its own record. */
