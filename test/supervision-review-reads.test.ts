@@ -1401,6 +1401,12 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["O7 re-parse (a pin since O10: its word resolves under the folder): bash -lc with a relative write, run in the skill's references/", ({ dir }) => ({ before: [codexCommand("bash -lc 'rm -rf ..'", { cwd: join(dir, "references") })] })],
     ["O7 re-parse: bash -lc with a relative write above the skill, run in its root", ({ root }) => ({ before: [codexCommand("bash -lc 'rm -rf skills'", { cwd: root })] })],
     ["O7 re-parse: four nested bash -c, past the depth cap", () => ({ before: [codexCommand(nested(4, "cat /dev/null"))] })],
+    ["#3 wrapper: nohup bash -lc with a relative write above the skill, run in its root", ({ root }) => ({ before: [codexCommand("nohup bash -lc 'rm -rf skills'", { cwd: root })] })],
+    ["#3 wrapper: sudo noglob zsh -c with a relative write above the skill, run in its root", ({ root }) => ({ before: [codexCommand("sudo noglob zsh -c 'rm -rf skills'", { cwd: root })] })],
+    ["#3 wrapper: timeout 60 python3 -c writing the file", ({ file }) => ({ before: [codexCommand(`timeout 60 python3 -c "open('${file}','w')"`)] })],
+    ["#3 wrapper: builtin let on a value read at run time", () => ({ before: [codexCommand("read x < /tmp/pl; builtin let x")] })],
+    ["#3 wrapper: command test x -gt 0", () => ({ before: [codexCommand("read x < /tmp/pl; command test x -gt 0")] })],
+    ["#3 wrapper: exec typeset -i y=x", () => ({ before: [codexCommand("read x < /tmp/pl; exec typeset -i y=x")] })],
     ["O10 realpath, flipped from not void: a write to another file", ({ dir }) => ({ before: [codexCommand(`sed -i '' 's/a/b/' ${join(dir, "other.md")}`)] })],
     ["O10 suffix: an apply_patch call adding a file under the skill's folder, with no cwd", () => ({ before: [patch("*** Add File: ce-code-review/references/new.md\n+x\n")] })],
     ["O10 symlink: a new file under a linked skill folder", ({ root, dir }) => {

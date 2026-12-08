@@ -419,6 +419,20 @@ function evaluatesArithmetic([name, ...words]) {
 }
 
 /**
+ * A command's words from each word that names a shell, an interpreter or an
+ * arithmetic command, wherever it sits, so a wrapper before it (`nohup`,
+ * `builtin`, `timeout 60`, `sudo noglob`) hides none of them from
+ * `runsCode` and `evaluatesArithmetic`. It needs no list of wrappers, and
+ * voids more than runs: `echo bash -c x` is read as `bash -c x`.
+ */
+function runsFrom(words) {
+  return words.flatMap((word, i) => {
+    const command = basename(word);
+    return SHELLS.has(command) || INTERPRETERS.has(command) || ARITHMETIC.has(command) || TYPESETS.has(command) ? [words.slice(i)] : [];
+  });
+}
+
+/**
  * Whether an interpreter's words may write `file`: a word holding its
  * folder's path, the folder's name or `SKILL.md`, as inline code such as
  * `python3 -c "open('<file>','w')"` does; or a shell's `-c` code, read as
@@ -442,7 +456,8 @@ function runsCode([name, ...words], bases, file, depth) {
  * command off the read-only list that takes text the scan cannot see, that
  * runs on a line whose `cd` may reach the file's folder (`shellBases`), that
  * runs code naming the file (`runsCode`), that evaluates arithmetic on a
- * value read at run time (`evaluatesArithmetic`), or with a word that names the file
+ * value read at run time (`evaluatesArithmetic`), each tested from every
+ * word that names such a command (`runsFrom`), or with a word that names the file
  * from any base or that the shell would expand. Past `MAX_DEPTH` shells deep
  * it fails closed.
  */
@@ -452,8 +467,8 @@ function lineWrites(line, cwd, file, depth) {
   if (!closed) return true;
   const { bases, reaches } = shellBases(commands, cwd, file);
   const namesFromABase = (part) => bases.some((base) => namesFile(part, base, file));
-  return commands.some((words) => !readsOnly(words) && (reaches || takesHiddenText(words, heredoc) || runsCode(words, bases, file, depth)
-    || evaluatesArithmetic(words)
+  return commands.some((words) => !readsOnly(words) && (reaches || takesHiddenText(words, heredoc)
+    || runsFrom(words).some((run) => runsCode(run, bases, file, depth) || evaluatesArithmetic(run))
     || words.some((word) => EXPANDS.test(word) || [word, ...word.split(/[<>|&]+/)].some(namesFromABase))));
 }
 
