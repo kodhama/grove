@@ -177,7 +177,8 @@ const heredocCommands = (body) => {
  * `for` list, a `case` word, an array, an unquoted heredoc's body),
  * arithmetic (`$((`, `((`) or a `[[` test. A heredoc's body is
  * read on its own, where it stood: an unquoted one's for the commands it
- * expands, any other's dropped; a `<<<` here-string is no heredoc.
+ * expands, any other's dropped; a `<<<` here-string is no heredoc. `held`
+ * flags each command whose words held a `$(` or backtick (`scan`).
  * Outside quotes `&&`, `||`, `;`, `|&`, a `|` or `&` that is not part of a
  * redirect (`>|`, `2>&1`) and a newline end a command; inside quotes they are text, and
  * quoted text stays inside its word; in a `$'…'` quote a backslash escapes
@@ -289,7 +290,9 @@ function readHeredocs(line) {
 
 /**
  * A line's commands as text, and whether it closed every quote, `$(`,
- * backtick and `${` it opened, with `commandTexts`'s `lost` and `heredoc`. A heredoc's body is scanned as a line that
+ * backtick and `${` it opened, with `commandTexts`'s `lost` and `heredoc`,
+ * and `held`, one flag per entry of `found`, true when that command's words
+ * held a `$(` or backtick substitution. A heredoc's body is scanned as a line that
  * starts inside a double quote no `"` closes. `unsure` says the line, or a
  * heredoc body in it, holds a heredoc operator `readHeredocs` is unsure of,
  * or an unquoted `()` or a function definition, which this scan does not
@@ -479,7 +482,8 @@ function scan(line, heredoc = false) {
       else push("backtick", true);
     } else if (char === "$" && after === "(") {
       i++;
-      push(text[i + 1] === "(" ? "arithmetic" : "substitution", text[i + 1] !== "(");
+      const arithmetic = text[i + 1] === "(";
+      push(arithmetic ? "arithmetic" : "substitution", !arithmetic);
     } else if (quote === '"') {
       if (char === '"' && frame.kind !== "heredoc") quote = "";
       add(char);

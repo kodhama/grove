@@ -411,9 +411,11 @@ function shellBases(commands, cwd, file) {
 
 /**
  * Commands that evaluate their words as arithmetic, where a value read at
- * run time can run code: zsh's math builtins, and `test` and `[`, which
- * bash and zsh do not evaluate so but ksh's `test` does, voided as a
- * fail-closed choice.
+ * run time can run code: zsh's math builtins (`let`, `integer`, `float`),
+ * its builtins that evaluate a numeric operand as arithmetic (`shift`,
+ * `return`, `exit`, `break`, `continue`, `repeat`), and `test` and `[`,
+ * which bash and zsh do not evaluate as arithmetic but ksh's `test` does,
+ * voided as a fail-closed choice.
  */
 const ARITHMETIC = new Set(["let", "test", "[", "integer", "float", "shift", "return", "exit", "break", "continue", "repeat"]);
 /** Commands that type a variable: one given `-i`, `-E` or `-F` evaluates its values as arithmetic. */
@@ -453,8 +455,9 @@ function evaluatesArithmetic([name, ...words]) {
 }
 
 /**
- * A command's words from each word that names a shell, an interpreter or an
- * arithmetic command (`printf` and `print` among them), wherever it sits,
+ * A command's words from each word that names a shell, an interpreter or a
+ * command that may evaluate arithmetic (`typeset`, `printf` and `print`
+ * among them), wherever it sits,
  * so a wrapper before it (`nohup`, `builtin`, `timeout 60`, `sudo noglob`)
  * hides none of them from `runsCode` and `evaluatesArithmetic`. It needs
  * no list of wrappers, and voids more than runs: `echo bash -c x` is read
@@ -585,9 +588,10 @@ function reviewsIn(recorded) {
       reviews.push(reviewRecord(review, triple));
     }
   }
-  for (const [index, review] of reviews.entries()) {
-    if (review.skillWritten !== true) continue;
-    for (const earlier of reviews.slice(0, index)) if (earlier.skillFile === review.skillFile) earlier.skillWritten = true;
+  const written = new Set();
+  for (const review of reviews.toReversed()) {
+    if (review.skillWritten === true) written.add(review.skillFile);
+    else if (written.has(review.skillFile)) review.skillWritten = true;
   }
   return reviews;
 }
