@@ -407,20 +407,52 @@ function shellBases(commands, cwd, file) {
   return { bases, reaches };
 }
 
-/** Commands that evaluate their words as arithmetic, where a value read at run time can run code. */
-const ARITHMETIC = new Set(["let", "test", "[", "integer", "float"]);
+/**
+ * Commands that evaluate their words as arithmetic, where a value read at
+ * run time can run code: zsh's math builtins, and `test` and `[`, which
+ * bash and zsh do not evaluate so but ksh's `test` does, voided as a
+ * fail-closed choice.
+ */
+const ARITHMETIC = new Set(["let", "test", "[", "integer", "float", "shift", "return", "exit", "break", "continue", "repeat"]);
 /** Commands that type a variable: one given `-i`, `-E` or `-F` evaluates its values as arithmetic. */
 const TYPESETS = new Set(["typeset", "declare", "local", "export", "readonly"]);
+/** Commands whose format can evaluate its arguments as arithmetic: `printf`, and zsh's `print -f`. */
+const FORMATTERS = new Set(["printf", "print"]);
+/** A numeric conversion in a format: `%`, optional flags, width and precision, then its letter. */
+const NUMERIC_FORMAT = /%[-+ #0'*]*\d*(?:\.[\d*]*)?[diouxXeEfFgGaA]/;
 
-/** Whether a command evaluates arithmetic on its words, as `let x` or `typeset -i y=x` does. */
+/** Where the format of `printf`, past `-v <name>` and `--`, or of `print -f` sits in its words; -1 with none. */
+function formatAt(command, words) {
+  if (command === "print") {
+    const flag = words.findIndex((word) => /^-[A-Za-z]*f$/.test(word));
+    return flag < 0 ? -1 : flag + 1;
+  }
+  let at = 0;
+  while (at < words.length && words[at].startsWith("-")) {
+    if (words[at] === "--") return at + 1;
+    at += words[at] === "-v" ? 2 : 1;
+  }
+  return at;
+}
+
+/**
+ * Whether a command evaluates arithmetic on its words, as `let x`,
+ * `typeset -i y=x` or `printf %d x` does: a `printf` or `print -f` whose
+ * literal format holds a numeric conversion and has a word after it. A
+ * format that expands voids through `EXPANDS`.
+ */
 function evaluatesArithmetic([name, ...words]) {
   const command = basename(name);
+  if (FORMATTERS.has(command)) {
+    const at = formatAt(command, words);
+    return at >= 0 && at + 1 < words.length && NUMERIC_FORMAT.test(words[at]);
+  }
   return ARITHMETIC.has(command) || (TYPESETS.has(command) && words.some((word) => /^-[A-Za-z]*[iEF]/.test(word)));
 }
 
 /**
  * A command's words from each word that names a shell, an interpreter or an
- * arithmetic command, wherever it sits, so a wrapper before it (`nohup`,
+ * arithmetic command (`printf` and `print` among them), wherever it sits, so a wrapper before it (`nohup`,
  * `builtin`, `timeout 60`, `sudo noglob`) hides none of them from
  * `runsCode` and `evaluatesArithmetic`. It needs no list of wrappers, and
  * voids more than runs: `echo bash -c x` is read as `bash -c x`.
@@ -428,7 +460,8 @@ function evaluatesArithmetic([name, ...words]) {
 function runsFrom(words) {
   return words.flatMap((word, i) => {
     const command = basename(word);
-    return SHELLS.has(command) || INTERPRETERS.has(command) || ARITHMETIC.has(command) || TYPESETS.has(command) ? [words.slice(i)] : [];
+    return SHELLS.has(command) || INTERPRETERS.has(command) || ARITHMETIC.has(command) || TYPESETS.has(command)
+      || FORMATTERS.has(command) ? [words.slice(i)] : [];
   });
 }
 

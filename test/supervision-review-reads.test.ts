@@ -1407,6 +1407,12 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["#3 wrapper: builtin let on a value read at run time", () => ({ before: [codexCommand("read x < /tmp/pl; builtin let x")] })],
     ["#3 wrapper: command test x -gt 0", () => ({ before: [codexCommand("read x < /tmp/pl; command test x -gt 0")] })],
     ["#3 wrapper: exec typeset -i y=x", () => ({ before: [codexCommand("read x < /tmp/pl; exec typeset -i y=x")] })],
+    ...["shift", "return", "exit", "break", "continue", "repeat"].map((builtin): [string, Parameters<typeof written>[0]] =>
+      [`#2 zsh math: ${builtin} on a value read at run time`, () => ({ before: [codexCommand(`read x < /tmp/pl; ${builtin} x`)] })]),
+    ["#2 printf: a %d format with an argument", () => ({ before: [codexCommand("read x < /tmp/pl; printf %d x")] })],
+    ["#2 printf: a quoted %5.2f format with an argument, after -v and --", () => ({ before: [codexCommand("read x < /tmp/pl; printf -v y -- '%5.2f\\n' x")] })],
+    ["#2 print -f: a %d format with an argument", () => ({ before: [codexCommand("read x < /tmp/pl; print -f %d x")] })],
+    ["#2 print -f: a grouped -rf with a %x format", () => ({ before: [codexCommand("read x < /tmp/pl; print -rf '%x' x")] })],
     ["O10 realpath, flipped from not void: a write to another file", ({ dir }) => ({ before: [codexCommand(`sed -i '' 's/a/b/' ${join(dir, "other.md")}`)] })],
     ["O10 suffix: an apply_patch call adding a file under the skill's folder, with no cwd", () => ({ before: [patch("*** Add File: ce-code-review/references/new.md\n+x\n")] })],
     ["O10 symlink: a new file under a linked skill folder", ({ root, dir }) => {
@@ -1426,6 +1432,9 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["O7: node -e that names no skill path", () => ({ before: [codexCommand("node -e \"console.log(1)\"")] })],
     ["O7: bash -c that only reads", () => ({ before: [codexCommand(nested(1, "cat /dev/null"))] })],
     ["A2 wide: typeset with no arithmetic flag", () => ({ before: [codexCommand("read x < /tmp/pl; typeset y=x")] })],
+    ["#2 printf: a %s format, no numeric conversion", () => ({ before: [codexCommand("read x < /tmp/pl; printf '%s\\n' x")] })],
+    ["#2 printf: a %d format with no argument after it", () => ({ before: [codexCommand("printf %d")] })],
+    ["#2 print: no -f, so its words are no format", () => ({ before: [codexCommand("read x < /tmp/pl; print %d x")] })],
     ["a FileChange on another file", () => ({ before: [fileChange({ "/Users/maintainer/x.md": { type: "update", unified_diff: "", move_path: null } })] })],
     ["a write after the use", ({ file }) => ({ after: [codexCommand(`sed -i '' 's/a/b/' ${file}`), fileChange({ [file]: { type: "update", unified_diff: "", move_path: null } })] })],
     ["a heredoc into cat, which only prints it", ({ file }) => ({ before: [codexCommand(`cat <<'EOF'\nprintf x > ${file}\nEOF`)] })],
