@@ -408,7 +408,9 @@ also have surrounding quotes.
   folder or any folder a `cd` or `pushd` on its line moves to, other than a
   read-only `cat`, `head`, `tail`, `grep`, `rg --no-config`, `wc`, `ls` or
   `sed -n` line range, each allowed a `2>/dev/null` or `2>&1`, with no word
-  holding a `$` or a backtick, which zsh can evaluate, as in `cat ${(e)x}`;
+  holding a `$` or a backtick, which zsh can evaluate, as in `cat ${(e)x}`,
+  and no `$( )` or backtick substitution among its words, whose output
+  becomes words, as in `sed -n $(cat f) 1p SKILL.md`;
   `cd`, `pushd` and `popd` are not read-only; any other command on a line
   whose `cd` or `pushd` may reach the skill's folder or one above it, or goes
   where the gate cannot tell, or whose moves would give more than 64 folders
@@ -416,16 +418,26 @@ also have surrounding quotes.
   name or `SKILL.md`, as inline code can, or a shell's `-c` code that would
   void as a line of its own, up to three shells deep; a command that
   evaluates arithmetic, which can run code from a value read at run time:
-  `let`, `test`, `[`, `integer`, `float`, or a `typeset`, `declare`, `local`,
-  `export` or `readonly` given `-i`, `-E` or `-F`; a command the gate cannot
+  `let`, `integer`, `float`, zsh's `shift`, `return`, `exit`, `break`,
+  `continue` and `repeat`, a `typeset`, `declare`, `local`, `export` or
+  `readonly` given `-i`, `-E` or `-F`, or a `printf` or zsh's `print -f`
+  whose literal format holds a numeric conversion such as `%d` with a word
+  after it, and `test` and `[` as a fail-closed choice that voids more than
+  runs, since bash and zsh evaluate arithmetic only in `[[` and `(( ))`,
+  while ksh's `test` evaluates it; a command the gate cannot
   read, such as one with an unquoted `()`, a function definition or a heredoc
   it is unsure of, or on a line with text the shell may evaluate that no
   command holds: a `$` or a backtick in a `for` list, a `case` word, an
   array, an unquoted heredoc's body or a skipped `NAME=value` setting,
   arithmetic in `$((` or `((`, or a `[[` test; or one that runs text it
   cannot see: a heredoc's, `xargs`, or an interpreter given `-` or no
-  script). A skill may be read in chunks, so once a Codex call fails so,
-  every Codex call before it in its thread does too, whatever skill it read.
+  script). The inline-code and arithmetic tests apply wherever a shell, an
+  interpreter or an arithmetic command appears in a command's words, so a
+  wrapper such as `nohup`, `builtin`, `timeout 60` or `sudo` hides none of
+  them, and `echo bash -c x` voids as `bash -c x` would. A skill may be
+  read in chunks, so once a Codex call fails so,
+  every Codex call before it in its thread that read the same skill file
+  does too.
   It fails `skill file not the bound performer's` unless that
   file is the bound skill's SKILL.md in the folder its binding's `source` names.
   With no full review the line is
@@ -617,33 +629,24 @@ lets a consuming repo name the commit it pins by its version.
   text, so code that assembles them (`'SKI'+'LL.md'`, `path.join`) is missed,
   as is the inline code of a command not on the interpreter list (`perl -e`,
   `ruby -e`) and what a script file holds.
-- **A wrapper hides a shell, an interpreter or an arithmetic command.** The
-  inline-code and arithmetic tests read only a command's first word, so
-  `nohup`, `exec`, `command`, `builtin`, `timeout`, `nice`, `sudo` or
-  `noglob` before a shell, an interpreter, `let`, `test`, `integer`, `float`
-  or an arithmetic `typeset` keeps the read.
 - **`chdir`, `builtin cd` and `noglob cd` are not read as moves.** Only a
   first word `cd` or `pushd` adds a folder to resolve from, so
   `chdir <dir> && rm -rf ../../skills` keeps the read.
-- **Some zsh builtins evaluate math and are not on the arithmetic list.**
-  `shift`, `printf` with a numeric format such as `%d`, `return`, `exit`,
-  `break`, `continue` and `repeat` can run code from a value read at run
-  time, as `read x < f; shift x` does, and keep the read.
 - **A bare relative path in an `apply_patch` keeps the read** when it names a
   file under the skill's folder (`references/x.md`). A patch has no working
   folder to resolve it from, so only a path that ends with the skill file's
   own tail (`SKILL.md`) or starts with the folder's trailing names, such as
   `<skill>/references/x.md` or `skills/<skill>/references/x.md`, is caught.
-- **A command substitution in a read-only command's words keeps the read.**
-  The scan lifts `$( )` and backticks out as commands of their own before the
-  `$` test sees the word, so `sed -n $(cat /tmp/flags) 1p SKILL.md`, run in
-  the skill's folder, keeps the read, though the file can hold `-i`.
 - **`eval` is not parsed again.** Its quoted code is one word, so
   `eval 'echo x > /path/to/<skill>/SKILL.md'`, run from another folder,
   keeps the read.
 - **Two shell forms hide a writer from the reader.** An escaped `<<`
   (`cat \<<EOF`) makes the next lines read as a heredoc body, and zsh's
   `=( )` reads as a plain word, so a writer inside it keeps the read.
+- **A path given as `key=value` or `NAME=value` keeps the read.** A word
+  such as `of=<skill>/SKILL.md` (`dd`), `--output=<path>`, or a leading
+  setting such as `F=<path> python3 -c …` does not name the file to the
+  gate, so the write it allows is missed. A later change fixes it.
 - **A shell's `-c` re-parse voids more than it runs.** It also reads the
   `$0` and positional words after the code as code, so
   `bash -c 'cat /dev/null' test` voids.

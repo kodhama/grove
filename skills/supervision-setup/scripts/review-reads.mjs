@@ -454,10 +454,11 @@ function evaluatesArithmetic([name, ...words]) {
 
 /**
  * A command's words from each word that names a shell, an interpreter or an
- * arithmetic command (`printf` and `print` among them), wherever it sits, so a wrapper before it (`nohup`,
- * `builtin`, `timeout 60`, `sudo noglob`) hides none of them from
- * `runsCode` and `evaluatesArithmetic`. It needs no list of wrappers, and
- * voids more than runs: `echo bash -c x` is read as `bash -c x`.
+ * arithmetic command (`printf` and `print` among them), wherever it sits,
+ * so a wrapper before it (`nohup`, `builtin`, `timeout 60`, `sudo noglob`)
+ * hides none of them from `runsCode` and `evaluatesArithmetic`. It needs
+ * no list of wrappers, and voids more than runs: `echo bash -c x` is read
+ * as `bash -c x`.
  */
 function runsFrom(words) {
   return words.flatMap((word, i) => {
