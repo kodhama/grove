@@ -1472,11 +1472,19 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     expect(records.map((record) => record.skillWritten)).toEqual([true, true]);
   });
 
-  it("chunked reads, any skill: a read of B, a write to A, then a read of A voids B's read", () => {
+  it("chunked reads, same skill file only (flipped from any skill): a read of B, a write to A, then a read of A leaves B's read standing", () => {
     const a = skillFolder();
     const b = skillFolder();
     const records = reviewsOf([], { rollouts: [rollout([command(READ, labelled()), chunk(b.file, 1), codexCommand(`sed -i '' 's/a/b/' ${a.file}`), chunk(a.file, 2)])] });
-    expect(records.map((record) => record.skillWritten)).toEqual([true, true]);
+    expect(records.map((record) => record.skillWritten)).toEqual([false, true]);
+  });
+
+  it("chunked reads, same skill file only: chunk A1, a read of B, a write to A, chunk A2 voids A1 and leaves B standing", () => {
+    const a = skillFolder();
+    const b = skillFolder();
+    const records = reviewsOf([], { rollouts: [rollout([command(READ, labelled()), chunk(a.file, 1), chunk(b.file, 2), codexCommand(`sed -i '' 's/a/b/' ${a.file}`), chunk(a.file, 3)])] });
+    expect(records.map((record) => record.skillFile)).toEqual([realpathSync(a.file), realpathSync(b.file), realpathSync(a.file)]);
+    expect(records.map((record) => record.skillWritten)).toEqual([true, false, true]);
   });
 
   it("chunked reads: with no write in the thread, no read is voided", () => {

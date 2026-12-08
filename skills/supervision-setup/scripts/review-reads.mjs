@@ -536,8 +536,8 @@ function writes(record, file) {
  * call is `skillWritten` when any of these records up to its own may have
  * written its skill file: the window runs from the thread's first own
  * record to the use. A skill may be read in chunks, so once a Codex call is
- * `skillWritten`, every Codex call before it in the thread is too, whatever
- * skill it read.
+ * `skillWritten`, every Codex call before it in the thread that read the
+ * same skill file is too.
  */
 function reviewsIn(recorded) {
   const results = claudeResults(recorded);
@@ -584,8 +584,10 @@ function reviewsIn(recorded) {
       reviews.push(reviewRecord(review, triple));
     }
   }
-  const last = reviews.findLastIndex((review) => review.skillWritten === true);
-  for (const review of reviews.slice(0, Math.max(last, 0))) if ("skillWritten" in review) review.skillWritten = true;
+  for (const [index, review] of reviews.entries()) {
+    if (review.skillWritten !== true) continue;
+    for (const earlier of reviews.slice(0, index)) if (earlier.skillFile === review.skillFile) earlier.skillWritten = true;
+  }
   return reviews;
 }
 
