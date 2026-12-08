@@ -122,7 +122,7 @@
  * docs/plans/2026-11-19-kod-44-u4b-s4-plan.md, KTD6 (the rollout tag).
  */
 import { readFileSync, realpathSync } from "node:fs";
-import { basename, isAbsolute, posix, resolve } from "node:path";
+import { basename, dirname, isAbsolute, posix, resolve } from "node:path";
 import { codexChildren, codexItem, codexShellLine, commandCwd, commandOutput, commandUses, resolvedFile, ROLLOUT_NAME, timeOf } from "./codex-uses.mjs";
 import { INTERPRETERS, shellCommands } from "./shell-uses.mjs";
 import {
@@ -296,6 +296,10 @@ const MAX_BASES = 64;
 const SED_PRINTS = /^[0-9,$p;]+$/;
 /** A shell word the shell would expand, so the path it names is unknown. */
 const EXPANDS = /^~|[$`*?[{]/;
+/** Shells whose `-c` code is read as a line of its own. */
+const SHELLS = new Set(["bash", "sh", "zsh"]);
+/** How many shells deep `-c` code is read before the gate stops and fails closed. */
+const MAX_DEPTH = 3;
 /** A patch's file lines: the paths it adds, updates, deletes or moves to. */
 const PATCH_FILE = /^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm;
 
@@ -318,11 +322,13 @@ function sedPrints(words) {
  * Whether a command only reads: on the allowlist, with no redirecting word
  * but a whole `2>/dev/null` or `2>&1`; `rg` with `--no-config`, since a
  * config file can add options, and with neither `--pre` nor `--hostname-bin`,
- * which run a program; `sed` printing line ranges.
+ * which run a program; `sed` printing line ranges. A word holding a `$` or a
+ * backtick, quoted or not, makes it not read-only: zsh can evaluate it, as in
+ * `cat ${(e)x}`, so it faces the other commands' tests.
  */
 function readsOnly([name, ...words]) {
   const rest = withoutQuiet(words);
-  if (rest.some((word) => word.includes(">"))) return false;
+  if (rest.some((word) => word.includes(">") || /[$`]/.test(word))) return false;
   if (name === "rg") return rest.includes("--no-config") && !rest.some((word) => word.startsWith("--pre") || word.startsWith("--hostname-bin"));
   return READ_ONLY.has(name) || (name === "sed" && sedPrints(rest));
 }
@@ -351,18 +357,24 @@ function takesHiddenText([name, ...rest], heredoc) {
 }
 
 /**
- * Whether a path names `file` or a folder above it, resolved against `cwd`;
- * a relative one names it too when `file` ends with it, normalized and with
- * its leading `./` and `../` segments dropped, since a `cd` may have moved
- * the shell. A tail left empty, `.` or `..` is only resolved.
+ * Whether a path names anything under `file`'s folder, or that folder or one
+ * above it, resolved against `cwd`; a relative one names it too when `file`
+ * ends with it, or when its leading segments are the folder's trailing ones
+ * (`ce-code-review/references/x.md`), normalized and with its leading `./`
+ * and `../` segments dropped, since a `cd` may have moved the shell. A tail
+ * left empty, `.` or `..` is only resolved.
  */
 function namesFile(path, cwd, file) {
   if (typeof path !== "string" || path === "" || file === null) return false;
+  const folder = dirname(file);
   const real = resolvedFile(path, cwd);
-  if (real !== null && (file === real || file.startsWith(real.endsWith("/") ? real : `${real}/`))) return true;
+  if (real !== null && (real.startsWith(`${folder}/`) || file.startsWith(real.endsWith("/") ? real : `${real}/`))) return true;
   if (isAbsolute(path)) return false;
   const tail = posix.normalize(path).replace(/^(?:\.\.?\/)+/, "");
-  return !["", ".", ".."].includes(tail) && file.endsWith(`/${tail}`);
+  if (["", ".", ".."].includes(tail)) return false;
+  const lead = tail.split("/");
+  const folders = folder.split("/");
+  return file.endsWith(`/${tail}`) || lead.some((_, k) => lead.slice(0, k + 1).join("/") === folders.slice(-(k + 1)).join("/"));
 }
 
 /**
@@ -395,14 +407,61 @@ function shellBases(commands, cwd, file) {
   return { bases, reaches };
 }
 
+/** Commands that evaluate their words as arithmetic, where a value read at run time can run code. */
+const ARITHMETIC = new Set(["let", "test", "[", "integer", "float"]);
+/** Commands that type a variable: one given `-i`, `-E` or `-F` evaluates its values as arithmetic. */
+const TYPESETS = new Set(["typeset", "declare", "local", "export", "readonly"]);
+
+/** Whether a command evaluates arithmetic on its words, as `let x` or `typeset -i y=x` does. */
+function evaluatesArithmetic([name, ...words]) {
+  const command = basename(name);
+  return ARITHMETIC.has(command) || (TYPESETS.has(command) && words.some((word) => /^-[A-Za-z]*[iEF]/.test(word)));
+}
+
+/**
+ * Whether an interpreter's words may write `file`: a word holding its
+ * folder's path, the folder's name or `SKILL.md`, as inline code such as
+ * `python3 -c "open('<file>','w')"` does; or a shell's `-c` code, read as
+ * a line of its own from every base, so `bash -lc 'rm -rf ..'` run under
+ * the folder is caught.
+ */
+function runsCode([name, ...words], bases, file, depth) {
+  const command = basename(name);
+  if (!INTERPRETERS.has(command)) return false;
+  const folder = file === null ? null : dirname(file);
+  const parts = folder === null ? ["SKILL.md"] : [folder, basename(folder), "SKILL.md"];
+  if (words.some((word) => parts.some((part) => word.includes(part)))) return true;
+  const flag = SHELLS.has(command) ? words.findIndex((word) => /^-[^-]*c/.test(word)) : -1;
+  return flag >= 0 && words.slice(flag + 1).filter((word) => !word.startsWith("-"))
+    .some((code) => bases.some((base) => lineWrites(code, base, file, depth + 1)));
+}
+
+/**
+ * Whether one shell line run from `cwd` may have written `file`, failing
+ * closed: a line it cannot read whole (`shellCommands`'s `closed`), or a
+ * command off the read-only list that takes text the scan cannot see, that
+ * runs on a line whose `cd` may reach the file's folder (`shellBases`), that
+ * runs code naming the file (`runsCode`), that evaluates arithmetic on a
+ * value read at run time (`evaluatesArithmetic`), or with a word that names the file
+ * from any base or that the shell would expand. Past `MAX_DEPTH` shells deep
+ * it fails closed.
+ */
+function lineWrites(line, cwd, file, depth) {
+  if (depth > MAX_DEPTH) return true;
+  const { commands, closed, heredoc } = shellCommands(line);
+  if (!closed) return true;
+  const { bases, reaches } = shellBases(commands, cwd, file);
+  const namesFromABase = (part) => bases.some((base) => namesFile(part, base, file));
+  return commands.some((words) => !readsOnly(words) && (reaches || takesHiddenText(words, heredoc) || runsCode(words, bases, file, depth)
+    || evaluatesArithmetic(words)
+    || words.some((word) => EXPANDS.test(word) || [word, ...word.split(/[<>|&]+/)].some(namesFromABase))));
+}
+
 /**
  * Whether one Codex record may have written `file` (F11), failing closed:
  * a patch item naming it; a patch call naming it or naming no file; a
- * `write_stdin` call, which types into a command the gate cannot see; a
- * shell line it cannot read whole (`shellCommands`'s `closed`); or a command
- * off the read-only list that takes text the scan cannot see, that runs on a
- * line whose `cd` may reach the file's folder (`shellBases`), or with a word
- * that names the file from any base or that the shell would expand.
+ * `write_stdin` call, which types into a command the gate cannot see; or
+ * a command whose shell line may have written it (`lineWrites`).
  */
 function writes(record, file) {
   const item = codexItem(record);
@@ -411,14 +470,7 @@ function writes(record, file) {
     const changes = Object.entries(item.changes ?? {});
     return changes.some(([path, change]) => [path, change?.move_path].some((named) => namesFile(named, cwd, file)));
   }
-  if (item?.type === "CommandExecution") {
-    const { commands, closed, heredoc } = shellCommands(codexShellLine(item.command));
-    if (!closed) return true;
-    const { bases, reaches } = shellBases(commands, cwd, file);
-    const namesFromABase = (part) => bases.some((base) => namesFile(part, base, file));
-    return commands.some((words) => !readsOnly(words) && (reaches || takesHiddenText(words, heredoc) || words.some((word) => EXPANDS.test(word)
-      || [word, ...word.split(/[<>|&]+/)].some(namesFromABase))));
-  }
+  if (item?.type === "CommandExecution") return lineWrites(codexShellLine(item.command), cwd, file, 0);
   const call = record?.type === "response_item" ? record.payload : null;
   if (call?.name === "write_stdin") return true;
   if (call?.name !== "apply_patch") return false;
@@ -433,7 +485,9 @@ function writes(record, file) {
  * file. The caller has already removed any copied fork history. A Codex
  * call is `skillWritten` when any of these records up to its own may have
  * written its skill file: the window runs from the thread's first own
- * record to the use.
+ * record to the use. A skill may be read in chunks, so once a Codex call is
+ * `skillWritten`, every Codex call before it in the thread is too, whatever
+ * skill it read.
  */
 function reviewsIn(recorded) {
   const results = claudeResults(recorded);
@@ -480,6 +534,8 @@ function reviewsIn(recorded) {
       reviews.push(reviewRecord(review, triple));
     }
   }
+  const last = reviews.findLastIndex((review) => review.skillWritten === true);
+  for (const review of reviews.slice(0, Math.max(last, 0))) if ("skillWritten" in review) review.skillWritten = true;
   return reviews;
 }
 
