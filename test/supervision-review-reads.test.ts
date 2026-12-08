@@ -1499,6 +1499,22 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     expect(records.map((record) => record.skillWritten)).toEqual([true, false, true]);
   });
 
+  it("chunked reads, an unknown skill file fails closed: a relative chunk with no cwd, a write to A, then a voided read of A voids the relative chunk", () => {
+    const a = skillFolder();
+    const unknown = { ...codexCommand("sed -n '1,200p' ce-code-review/SKILL.md", { read: "ce-code-review/SKILL.md" }), timestamp: "2026-11-08T11:00:01.000Z" };
+    const records = reviewsOf([], { rollouts: [rollout([command(READ, labelled()), unknown, codexCommand(`sed -i '' 's/a/b/' ${a.file}`), chunk(a.file, 3)])] });
+    expect(records.map((record) => record.skillFile)).toEqual([null, realpathSync(a.file)]);
+    expect(records.map((record) => record.skillWritten)).toEqual([true, true]);
+  });
+
+  it("chunked reads, an unknown skill file fails closed: chunk A, then a voided relative read with no cwd voids chunk A", () => {
+    const a = skillFolder();
+    const unknown = { ...codexCommand("sed -n '1,200p' ce-code-review/SKILL.md", { read: "ce-code-review/SKILL.md" }), timestamp: "2026-11-08T11:00:03.000Z" };
+    const records = reviewsOf([], { rollouts: [rollout([command(READ, labelled()), chunk(a.file, 1), codexCommand("python3 -c \"open('x/SKILL.md','w')\""), unknown])] });
+    expect(records.map((record) => record.skillFile)).toEqual([realpathSync(a.file), null]);
+    expect(records.map((record) => record.skillWritten)).toEqual([true, true]);
+  });
+
   it("chunked reads: with no write in the thread, no read is voided", () => {
     const { file } = skillFolder();
     const records = reviewsOf([], { rollouts: [rollout([command(READ, labelled()), chunk(file, 1), chunk(file, 2), chunk(file, 3)])] });

@@ -437,7 +437,8 @@ also have surrounding quotes.
   them, and `echo bash -c x` voids as `bash -c x` would. A skill may be
   read in chunks, so once a Codex call fails so,
   every Codex call before it in its thread that read the same skill file
-  does too.
+  does too; a call whose skill file is unknown (a relative read with no
+  cwd) matches every skill file.
   It fails `skill file not the bound performer's` unless that
   file is the bound skill's SKILL.md in the folder its binding's `source` names.
   With no full review the line is
