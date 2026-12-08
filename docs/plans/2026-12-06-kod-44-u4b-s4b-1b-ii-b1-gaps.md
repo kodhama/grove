@@ -95,7 +95,8 @@ Re-check (at 20d1135) found two more in b1's classes, named in Known gaps; their
 - A `$( )` or backtick inside a read-only command's words is lifted out before A1's `$` test, so `sed -n $(cat /tmp/flags) 1p SKILL.md`, run in the skill's folder, keeps the read.
 - `eval`'s quoted code is not re-parsed (O7 covers `-c` shells only).
 
-Re-check 2 (at 1ec5a38) found one more, from 1b-ii-a and named in Known gaps: `chdir`, `builtin cd` and `noglob cd` add no base (`MOVES` is `cd` and `pushd` only), so `chdir <dir> && rm -rf ../../skills` keeps the read. Its slice is for the lead to rule.
+Re-check 2 (at 1ec5a38) found one more, from 1b-ii-a and named in Known gaps: `chdir`, `builtin cd` and `noglob cd` add no base (`MOVES` is `cd` and `pushd` only), so `chdir <dir> && rm -rf ../../skills` keeps the read. It goes to the next slice, with GRO-91.
+
 Two of GRO-91's shell-reader forms still hide a writer at 20d1135 and are named in Known gaps: an escaped `<<` and zsh's `=( )`. The arithmetic `<<` (`$((1<<n))`) now voids through A2 core. Their fix stays with GRO-91.
 
 ## Open (conservative choice taken)

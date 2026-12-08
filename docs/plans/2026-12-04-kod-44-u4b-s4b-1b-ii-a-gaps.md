@@ -26,7 +26,7 @@ base: ab437b9 (version bump over main 4f24011)
   - **`popd`** adds no base: a fresh `zsh -lc` stack holds only bases already in the union.
 - **E3. A `cd` must not open a hole that its own word used to close.** Today `cd <skill dir>` voids the whole line, so a write that follows it is caught either way. After this unit, any non-read-only command on the line voids the read when either of these holds:
   - a `cd`/`pushd` operand resolves to the skill folder or a folder above it;
-  - or the operand is unknown: it expands (`$`, glob, `~`), it is `-`, it is missing (HOME), or there are two operands (zsh's `cd old new`).
+  - or the operand is unknown: it expands (`$`, glob, `~`), it starts with `-` or `+`, it is missing (HOME), or there are two operands (zsh's `cd old new`).
   - This catches indirect writers run in that folder (`cd <skill dir> && git stash`). It also closes a hole that exists today: a bare `cd` followed by a relative write, since HOME is above the skill. **Residual:** a literal descending `cd` repeated in a loop is not modelled. Today's code misses it too.
 - **E4. The stderr forms.** `readsOnly` drops a word only when it equals `2>/dev/null` or `2>&1` exactly. It then applies today's `>` test to what is left. The scan keeps `2>/dev/null` and `2>&1` as single words (the `&` after `>` splits nothing). So `2>/dev/nullX`, `2>&1>P`, `2>&1 >P`, `>/dev/null`, `&>/dev/null` and the spaced `2> /dev/null` all still void. `rg` still needs `--no-config`. A loop's `done 2>/dev/null` still voids through `lost`, since a loop is no allowlisted command.
 - **E5. Heredoc doubt (P2 #2).** `readHeredocs` returns `unsure`, and `heredocCommands` passes on its body's `unsure`. It is true in either case below, and `closed` is then false:
