@@ -434,7 +434,9 @@ also have surrounding quotes.
   script). The inline-code and arithmetic tests apply wherever a shell, an
   interpreter or an arithmetic command appears in a command's words, so a
   wrapper such as `nohup`, `builtin`, `timeout 60` or `sudo` hides none of
-  them, and `echo bash -c x` voids as `bash -c x` would. A skill may be
+  them, and `echo bash -c x` voids as `bash -c x` would; so does a
+  `printf` or `print -f` anywhere in the words, as `echo printf %d x`
+  does. A skill may be
   read in chunks, so once a Codex call fails so,
   every Codex call before it in its thread that read the same skill file
   does too; a call whose skill file is unknown (a relative read with no
