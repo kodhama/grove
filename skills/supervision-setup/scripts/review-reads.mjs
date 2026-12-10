@@ -491,8 +491,11 @@ function runsCode([name, ...words], bases, file, depth) {
 
 /**
  * Whether one shell line run from `cwd` may have written `file`, failing
- * closed: a line it cannot read whole (`shellCommands`'s `closed`), or a
- * command off the read-only list that takes text the scan cannot see, that
+ * closed: a line it cannot read whole (`shellCommands`'s `closed`); any
+ * command whose words held a `$( )` or backtick substitution
+ * (`substituted`), since its output becomes words the gate cannot see, so
+ * `echo $(date)` voids too; or a command off the read-only list that
+ * takes text the scan cannot see, that
  * runs on a line whose `cd` may reach the file's folder (`shellBases`), that
  * runs code naming the file (`runsCode`), that evaluates arithmetic on a
  * value read at run time (`evaluatesArithmetic`), each tested from every
@@ -506,7 +509,7 @@ function lineWrites(line, cwd, file, depth) {
   if (!closed) return true;
   const { bases, reaches } = shellBases(commands, cwd, file);
   const namesFromABase = (part) => bases.some((base) => namesFile(part, base, file));
-  return commands.some((words, at) => !readsOnly(words, substituted[at]) && (reaches || takesHiddenText(words, heredoc)
+  return commands.some((words, at) => !readsOnly(words, substituted[at]) && (reaches || substituted[at] || takesHiddenText(words, heredoc)
     || runsFrom(words).some((run) => runsCode(run, bases, file, depth) || evaluatesArithmetic(run))
     || words.some((word) => EXPANDS.test(word) || [word, ...word.split(/[<>|&]+/)].some(namesFromABase))));
 }
