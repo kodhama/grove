@@ -558,8 +558,8 @@ function writes(record, file) {
  * call is `skillWritten` when any of these records up to its own may have
  * written its skill file: the window runs from the thread's first own
  * record to the use. A skill may be read in chunks, so once a Codex call is
- * `skillWritten`, every Codex call before it in the thread that read the
- * same skill file is too. A call whose skill file is unknown (a relative
+ * `skillWritten`, by its own records or by this rule, every Codex call
+ * before it in the thread that read the same skill file is too. A call whose skill file is unknown (a relative
  * read with no cwd) fails closed: it matches every skill file.
  */
 function reviewsIn(recorded) {
@@ -610,8 +610,8 @@ function reviewsIn(recorded) {
   const written = new Set();
   for (const review of reviews.toReversed()) {
     if (!("skillWritten" in review)) continue;
+    if (written.has(review.skillFile) || written.has(null) || (review.skillFile === null && written.size > 0)) review.skillWritten = true;
     if (review.skillWritten === true) written.add(review.skillFile);
-    else if (written.has(review.skillFile) || written.has(null) || (review.skillFile === null && written.size > 0)) review.skillWritten = true;
   }
   return reviews;
 }
