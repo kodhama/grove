@@ -413,11 +413,11 @@ function shellBases(commands, cwd, file) {
  * Commands that evaluate their words as arithmetic, where a value read at
  * run time can run code: zsh's math builtins (`let`, `integer`, `float`),
  * its builtins that evaluate a numeric operand as arithmetic (`shift`,
- * `return`, `exit`, `break`, `continue`, `repeat`), and `test` and `[`,
- * which bash and zsh do not evaluate as arithmetic but ksh's `test` does,
- * voided as a fail-closed choice.
+ * `return`, `exit`, `bye` and `logout` as `exit` does, `break`, `continue`,
+ * `repeat`), and `test` and `[`, which bash and zsh do not evaluate as
+ * arithmetic but ksh's `test` does, voided as a fail-closed choice.
  */
-const ARITHMETIC = new Set(["let", "test", "[", "integer", "float", "shift", "return", "exit", "break", "continue", "repeat"]);
+const ARITHMETIC = new Set(["let", "test", "[", "integer", "float", "shift", "return", "exit", "bye", "logout", "break", "continue", "repeat"]);
 /** Commands that type a variable: one given `-i`, `-E` or `-F` evaluates its values as arithmetic. */
 const TYPESETS = new Set(["typeset", "declare", "local", "export", "readonly"]);
 /** Commands whose format can evaluate its arguments as arithmetic: `printf`, and zsh's `print -f`. */
