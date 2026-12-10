@@ -659,6 +659,12 @@ const usesOf = (line: string, kind: string) =>
 const clisOf = (line: string) => usesOf(line, "cli");
 const scriptOf = (line: string) => usesOf(line, "skill-script");
 
+describe("a line that is only a substitution", () => {
+  it("names only the substitution's own command as a use", () => {
+    expect(clisOf("$(cat /tmp/cmd)")).toEqual(["cat"]);
+  });
+});
+
 describe("a skill's script run from wherever the skill is installed", () => {
   const CLAUDE_CACHE = "/Users/maintainer/.claude/plugins/cache";
   const CODEX_CACHE = "/Users/maintainer/.codex/plugins/cache";

@@ -630,7 +630,9 @@ function shellWords(part) {
  * yields no command and is more than blanks and comments; with
  * `heredoc`; and with `substituted`, one flag per command, true when its
  * words held a `$(` or backtick substitution, lifted out as a command of
- * its own, whose output the shell splits into its words. A process
+ * its own, whose output the shell splits into its words; a command left
+ * with no words but such a substitution (`$(cat f)`, `X=$(cat f)`) stays,
+ * empty and flagged, since the output may be the command. A process
  * substitution's `<(` or `>(` is lifted too, but gives a path, not words,
  * so it does not mark its command. `commands` depends on neither `unsure`
  * nor `evaluates`.
@@ -651,8 +653,11 @@ export function shellCommands(line) {
     return [[name, ...rest], ...(run < rest.length ? command(rest.slice(run)) : [])];
   };
   const { found, held, closed, lost, heredoc, unsure, evaluates } = commandTexts(line);
-  const read = found.flatMap((part, at) => command(shellWords(part).filter(Boolean))
-    .filter((words) => words.length > 0).map((words) => ({ words, substituted: held[at] === true })));
+  const read = found.flatMap((part, at) => {
+    const named = command(shellWords(part).filter(Boolean)).filter((words) => words.length > 0);
+    // A part with no command left but a substitution runs its output as one (`$(cat f)`): keep it, empty and flagged.
+    return (named.length > 0 ? named : held[at] === true ? [[]] : []).map((words) => ({ words, substituted: held[at] === true }));
+  });
   const commands = read.map(({ words }) => words);
   const empty = commands.length === 0 && !/^(?:[ \t]*(?:#.*)?(?:\n|$))*$/.test(line);
   return { commands, substituted: read.map(({ substituted }) => substituted), closed: closed && !lost && !unsure && !evaluates && !evaluatedSetting && !empty, heredoc };
@@ -663,7 +668,7 @@ export function shellCommands(line) {
  * a skill whose own script a command runs.
  */
 export function shellUses(line) {
-  return shellCommands(line).commands.flatMap(([first, second]) => {
+  return shellCommands(line).commands.filter((words) => words.length > 0).flatMap(([first, second]) => {
     const script = INTERPRETERS.has(basename(first)) ? second : first;
     const skill = SKILL_SCRIPT.exec(script ?? "");
     const uses = [{ kind: "cli", name: first }];
