@@ -422,34 +422,49 @@ const ARITHMETIC = new Set(["let", "test", "[", "integer", "float", "shift", "re
 const TYPESETS = new Set(["typeset", "declare", "local", "export", "readonly"]);
 /** Commands whose format can evaluate its arguments as arithmetic: `printf`, and zsh's `print -f`. */
 const FORMATTERS = new Set(["printf", "print"]);
-/** A numeric conversion in a format: `%`, optional flags, width and precision, then its letter. */
-const NUMERIC_FORMAT = /%[-+ #0'*]*\d*(?:\.[\d*]*)?[diouxXeEfFgGaA]/;
+/**
+ * A numeric conversion in a format: `%`, optional flags, width and
+ * precision, an optional length modifier (`h`, `hh`, `l`, `ll`, `L`, `q`,
+ * `j`, `z`, `t`), then its letter.
+ */
+const NUMERIC_FORMAT = /%[-+ #0'*]*\d*(?:\.[\d*]*)?(?:hh?|ll?|[Lqjzt])?[diouxXeEfFgGaA]/;
 
-/** Where the format of `printf`, past `-v <name>` and `--`, or of `print -f` sits in its words; -1 with none. */
+/**
+ * The formats a `printf` or zsh's `print -f` may use, each with the index
+ * of the word that holds it; none without one. `printf`'s is its first
+ * word past `-v <name>` and `--`, and each option word before it is one
+ * too, since zsh takes an option it does not know as the format, as in
+ * `printf -%d x`. `print`'s is the word after `-f`, or the text attached
+ * to it, as in `print -f%d x` or `print -rf%d x`.
+ */
 function formatAt(command, words) {
   if (command === "print") {
-    const flag = words.findIndex((word) => /^-[A-Za-z]*f$/.test(word));
-    return flag < 0 ? -1 : flag + 1;
+    const flag = words.findIndex((word) => /^-[A-Za-z]*f/.test(word));
+    if (flag < 0) return [];
+    const attached = words[flag].slice(words[flag].indexOf("f") + 1);
+    return attached === "" ? [[words[flag + 1] ?? "", flag + 1]] : [[attached, flag]];
   }
   let at = 0;
   while (at < words.length && words[at].startsWith("-")) {
-    if (words[at] === "--") return at + 1;
+    if (words[at] === "--") {
+      at += 1;
+      break;
+    }
     at += words[at] === "-v" ? 2 : 1;
   }
-  return at;
+  return words.slice(0, at + 1).map((word, i) => [word, i]);
 }
 
 /**
  * Whether a command evaluates arithmetic on its words, as `let x`,
  * `typeset -i y=x` or `printf %d x` does: a `printf` or `print -f` whose
  * literal format holds a numeric conversion and has a word after it. A
- * format that expands voids through `EXPANDS`.
+ * format that expands voids anyway, through `EXPANDS`.
  */
 function evaluatesArithmetic([name, ...words]) {
   const command = basename(name);
   if (FORMATTERS.has(command)) {
-    const at = formatAt(command, words);
-    return at >= 0 && at + 1 < words.length && NUMERIC_FORMAT.test(words[at]);
+    return formatAt(command, words).some(([format, at]) => at + 1 < words.length && NUMERIC_FORMAT.test(format));
   }
   return ARITHMETIC.has(command) || (TYPESETS.has(command) && words.some((word) => /^-[A-Za-z]*[iEF]/.test(word)));
 }
