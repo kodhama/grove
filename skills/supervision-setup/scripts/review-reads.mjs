@@ -324,11 +324,13 @@ function sedPrints(words) {
  * config file can add options, and with neither `--pre` nor `--hostname-bin`,
  * which run a program; `sed` printing line ranges. A word holding a `$` or a
  * backtick, quoted or not, makes it not read-only: zsh can evaluate it, as in
- * `cat ${(e)x}`, so it faces the other commands' tests.
+ * `cat ${(e)x}`, so it faces the other commands' tests. So does a `$( )` or
+ * backtick substitution the scan lifted out of its words (`substituted`),
+ * whose output becomes words, as in `sed -n $(cat f) 1p SKILL.md`.
  */
-function readsOnly([name, ...words]) {
+function readsOnly([name, ...words], substituted = false) {
   const rest = withoutQuiet(words);
-  if (rest.some((word) => word.includes(">") || /[$`]/.test(word))) return false;
+  if (substituted || rest.some((word) => word.includes(">") || /[$`]/.test(word))) return false;
   if (name === "rg") return rest.includes("--no-config") && !rest.some((word) => word.startsWith("--pre") || word.startsWith("--hostname-bin"));
   return READ_ONLY.has(name) || (name === "sed" && sedPrints(rest));
 }
@@ -407,15 +409,81 @@ function shellBases(commands, cwd, file) {
   return { bases, reaches };
 }
 
-/** Commands that evaluate their words as arithmetic, where a value read at run time can run code. */
-const ARITHMETIC = new Set(["let", "test", "[", "integer", "float"]);
+/**
+ * Commands that evaluate their words as arithmetic, where a value read at
+ * run time can run code: zsh's math builtins (`let`, `integer`, `float`),
+ * its builtins that evaluate a numeric operand as arithmetic (`shift`,
+ * `return`, `exit`, `bye` and `logout` as `exit` does, `break`, `continue`,
+ * `repeat`), and `test` and `[`, which bash and zsh do not evaluate as
+ * arithmetic but ksh's `test` does, voided as a fail-closed choice.
+ */
+const ARITHMETIC = new Set(["let", "test", "[", "integer", "float", "shift", "return", "exit", "bye", "logout", "break", "continue", "repeat"]);
 /** Commands that type a variable: one given `-i`, `-E` or `-F` evaluates its values as arithmetic. */
 const TYPESETS = new Set(["typeset", "declare", "local", "export", "readonly"]);
+/** Commands whose format can evaluate its arguments as arithmetic: `printf`, and zsh's `print -f`. */
+const FORMATTERS = new Set(["printf", "print"]);
+/**
+ * A numeric conversion in a format: `%`, optional flags, width and
+ * precision, an optional length modifier (`h`, `hh`, `l`, `ll`, `L`, `q`,
+ * `j`, `z`, `t`), then its letter.
+ */
+const NUMERIC_FORMAT = /%[-+ #0'*]*\d*(?:\.[\d*]*)?(?:hh?|ll?|[Lqjzt])?[diouxXeEfFgGaA]/;
 
-/** Whether a command evaluates arithmetic on its words, as `let x` or `typeset -i y=x` does. */
+/**
+ * The formats a `printf` or zsh's `print -f` may use, each with the index
+ * of the word that holds it; none without one. `printf`'s is its first
+ * word past `-v <name>` and `--`, and each option word before it is one
+ * too, since zsh takes an option it does not know as the format, as in
+ * `printf -%d x`. `print`'s is the word after `-f`, or the text attached
+ * to it, as in `print -f%d x` or `print -rf%d x`.
+ */
+function formatAt(command, words) {
+  if (command === "print") {
+    const flag = words.findIndex((word) => /^-[A-Za-z]*f/.test(word));
+    if (flag < 0) return [];
+    const attached = words[flag].slice(words[flag].indexOf("f") + 1);
+    return attached === "" ? [[words[flag + 1] ?? "", flag + 1]] : [[attached, flag]];
+  }
+  let at = 0;
+  while (at < words.length && words[at].startsWith("-")) {
+    if (words[at] === "--") {
+      at += 1;
+      break;
+    }
+    at += words[at] === "-v" ? 2 : 1;
+  }
+  return words.slice(0, at + 1).map((word, i) => [word, i]);
+}
+
+/**
+ * Whether a command evaluates arithmetic on its words, as `let x`,
+ * `typeset -i y=x` or `printf %d x` does: a `printf` or `print -f` whose
+ * literal format holds a numeric conversion and has a word after it. A
+ * format that expands voids anyway, through `EXPANDS`.
+ */
 function evaluatesArithmetic([name, ...words]) {
   const command = basename(name);
+  if (FORMATTERS.has(command)) {
+    return formatAt(command, words).some(([format, at]) => at + 1 < words.length && NUMERIC_FORMAT.test(format));
+  }
   return ARITHMETIC.has(command) || (TYPESETS.has(command) && words.some((word) => /^-[A-Za-z]*[iEF]/.test(word)));
+}
+
+/**
+ * A command's words from each word that names a shell, an interpreter or a
+ * command that may evaluate arithmetic (`typeset`, `printf` and `print`
+ * among them), wherever it sits, so a wrapper before it that keeps it as
+ * its own word (`nohup`, `builtin`, `timeout 60`, `sudo noglob`) hides it
+ * from neither `runsCode` nor `evaluatesArithmetic`. It needs
+ * no list of wrappers, and voids more than runs: `echo bash -c x` is read
+ * as `bash -c x`.
+ */
+function runsFrom(words) {
+  return words.flatMap((word, i) => {
+    const command = basename(word);
+    return SHELLS.has(command) || INTERPRETERS.has(command) || ARITHMETIC.has(command) || TYPESETS.has(command)
+      || FORMATTERS.has(command) ? [words.slice(i)] : [];
+  });
 }
 
 /**
@@ -438,22 +506,26 @@ function runsCode([name, ...words], bases, file, depth) {
 
 /**
  * Whether one shell line run from `cwd` may have written `file`, failing
- * closed: a line it cannot read whole (`shellCommands`'s `closed`), or a
- * command off the read-only list that takes text the scan cannot see, that
+ * closed: a line it cannot read whole (`shellCommands`'s `closed`); any
+ * command whose words held a `$( )` or backtick substitution
+ * (`substituted`), since its output becomes words the gate cannot see, so
+ * `echo $(date)` voids too; or a command off the read-only list that
+ * takes text the scan cannot see, that
  * runs on a line whose `cd` may reach the file's folder (`shellBases`), that
  * runs code naming the file (`runsCode`), that evaluates arithmetic on a
- * value read at run time (`evaluatesArithmetic`), or with a word that names the file
+ * value read at run time (`evaluatesArithmetic`), each tested from every
+ * word that names such a command (`runsFrom`), or with a word that names the file
  * from any base or that the shell would expand. Past `MAX_DEPTH` shells deep
  * it fails closed.
  */
 function lineWrites(line, cwd, file, depth) {
   if (depth > MAX_DEPTH) return true;
-  const { commands, closed, heredoc } = shellCommands(line);
+  const { commands, substituted, closed, heredoc } = shellCommands(line);
   if (!closed) return true;
   const { bases, reaches } = shellBases(commands, cwd, file);
   const namesFromABase = (part) => bases.some((base) => namesFile(part, base, file));
-  return commands.some((words) => !readsOnly(words) && (reaches || takesHiddenText(words, heredoc) || runsCode(words, bases, file, depth)
-    || evaluatesArithmetic(words)
+  return commands.some((words, at) => !readsOnly(words, substituted[at]) && (reaches || substituted[at] || takesHiddenText(words, heredoc)
+    || runsFrom(words).some((run) => runsCode(run, bases, file, depth) || evaluatesArithmetic(run))
     || words.some((word) => EXPANDS.test(word) || [word, ...word.split(/[<>|&]+/)].some(namesFromABase))));
 }
 
@@ -486,8 +558,9 @@ function writes(record, file) {
  * call is `skillWritten` when any of these records up to its own may have
  * written its skill file: the window runs from the thread's first own
  * record to the use. A skill may be read in chunks, so once a Codex call is
- * `skillWritten`, every Codex call before it in the thread is too, whatever
- * skill it read.
+ * `skillWritten`, by its own records or by this rule, every Codex call
+ * before it in the thread that read the same skill file is too. A call whose skill file is unknown (a relative
+ * read with no cwd) fails closed: it matches every skill file.
  */
 function reviewsIn(recorded) {
   const results = claudeResults(recorded);
@@ -534,8 +607,12 @@ function reviewsIn(recorded) {
       reviews.push(reviewRecord(review, triple));
     }
   }
-  const last = reviews.findLastIndex((review) => review.skillWritten === true);
-  for (const review of reviews.slice(0, Math.max(last, 0))) if ("skillWritten" in review) review.skillWritten = true;
+  const written = new Set();
+  for (const review of reviews.toReversed()) {
+    if (!("skillWritten" in review)) continue;
+    if (written.has(review.skillFile) || written.has(null) || (review.skillFile === null && written.size > 0)) review.skillWritten = true;
+    if (review.skillWritten === true) written.add(review.skillFile);
+  }
   return reviews;
 }
 

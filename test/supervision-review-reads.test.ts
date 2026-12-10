@@ -1401,6 +1401,39 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["O7 re-parse (a pin since O10: its word resolves under the folder): bash -lc with a relative write, run in the skill's references/", ({ dir }) => ({ before: [codexCommand("bash -lc 'rm -rf ..'", { cwd: join(dir, "references") })] })],
     ["O7 re-parse: bash -lc with a relative write above the skill, run in its root", ({ root }) => ({ before: [codexCommand("bash -lc 'rm -rf skills'", { cwd: root })] })],
     ["O7 re-parse: four nested bash -c, past the depth cap", () => ({ before: [codexCommand(nested(4, "cat /dev/null"))] })],
+    ["#1 re-parse: zsh -c with a relative write above the skill, run in its root", ({ root }) => ({ before: [codexCommand("zsh -c 'rm -rf skills'", { cwd: root })] })],
+    ["#1 re-parse: sh -c with a relative write above the skill, run in its root", ({ root }) => ({ before: [codexCommand("sh -c 'rm -rf skills'", { cwd: root })] })],
+    ["#3 wrapper: nohup bash -lc with a relative write above the skill, run in its root", ({ root }) => ({ before: [codexCommand("nohup bash -lc 'rm -rf skills'", { cwd: root })] })],
+    ["#3 wrapper: sudo noglob zsh -c with a relative write above the skill, run in its root", ({ root }) => ({ before: [codexCommand("sudo noglob zsh -c 'rm -rf skills'", { cwd: root })] })],
+    ["#3 wrapper: timeout 60 python3 -c writing the file", ({ file }) => ({ before: [codexCommand(`timeout 60 python3 -c "open('${file}','w')"`)] })],
+    ["#3 wrapper: builtin let on a value read at run time", () => ({ before: [codexCommand("read x < /tmp/pl; builtin let x")] })],
+    ["#3 wrapper: command test x -gt 0", () => ({ before: [codexCommand("read x < /tmp/pl; command test x -gt 0")] })],
+    ["#3 wrapper: exec typeset -i y=x", () => ({ before: [codexCommand("read x < /tmp/pl; exec typeset -i y=x")] })],
+    ...["shift", "return", "exit", "break", "continue", "repeat"].map((builtin): [string, Parameters<typeof written>[0]] =>
+      [`#2 zsh math: ${builtin} on a value read at run time`, () => ({ before: [codexCommand(`read x < /tmp/pl; ${builtin} x`)] })]),
+    ...["bye", "logout"].map((builtin): [string, Parameters<typeof written>[0]] =>
+      [`R1 #2 zsh math, as exit: ${builtin} on a value read at run time`, () => ({ before: [codexCommand(`read x < /tmp/pl; ${builtin} x`)] })]),
+    ["#2 printf: a %d format with an argument", () => ({ before: [codexCommand("read x < /tmp/pl; printf %d x")] })],
+    ["#2 printf: a quoted %5.2f format with an argument, after -v and --", () => ({ before: [codexCommand("read x < /tmp/pl; printf -v y -- '%5.2f\\n' x")] })],
+    ["#2 print -f: a %d format with an argument", () => ({ before: [codexCommand("read x < /tmp/pl; print -f %d x")] })],
+    ["#2 print -f: a grouped -rf with a %x format", () => ({ before: [codexCommand("read x < /tmp/pl; print -rf '%x' x")] })],
+    ["R1 #3 printf: a %ld format, with a length modifier", () => ({ before: [codexCommand("read x < /tmp/pl; printf %ld x")] })],
+    ["R1 #3 printf: a %hd format, with a length modifier", () => ({ before: [codexCommand("read x < /tmp/pl; printf %hd x")] })],
+    ["R1 #3 print -f: a format attached to -f", () => ({ before: [codexCommand("read x < /tmp/pl; print -f%d x")] })],
+    ["R1 #3 print -f: a format attached to -f behind other flags", () => ({ before: [codexCommand("read x < /tmp/pl; print -rf%d x")] })],
+    ["R1 #3 printf: a %d format after --", () => ({ before: [codexCommand("read x < /tmp/pl; printf -- %d x")] })],
+    ["R1 #3 printf: a format zsh takes from an option it does not know", () => ({ before: [codexCommand("read x < /tmp/pl; printf -%d x")] })],
+    ["R1 #3 FORMATTERS in runsFrom (a pin): command printf %d", () => ({ before: [codexCommand("read x < /tmp/pl; command printf %d x")] })],
+    ["A1 substitution: sed -n given words from $( ), run in the skill's folder", ({ dir }) => ({ before: [codexCommand("sed -n $(cat /tmp/flags) 1p SKILL.md", { cwd: dir })] })],
+    ["A1 substitution: sed -n given words from a backtick, run in the skill's folder", ({ dir }) => ({ before: [codexCommand("sed -n `cat /tmp/flags` 1p SKILL.md", { cwd: dir })] })],
+    ["A1 substitution: cat given a quoted $( ) word, run in the skill's folder", ({ dir }) => ({ before: [codexCommand("cat \"$(cat /tmp/flags)\" SKILL.md", { cwd: dir })] })],
+    ["R1 #1 substitution output: rm given its target from $( ), run from /tmp", () => ({ before: [codexCommand("rm $(cat /tmp/p)", { cwd: "/tmp" })] })],
+    ["R1 #1 substitution output: cp given its target from $( ), run from /tmp", () => ({ before: [codexCommand("cp /tmp/x $(cat /tmp/p)", { cwd: "/tmp" })] })],
+    ["R1 #1 substitution output: sed -n given words from $( ), run from /tmp", () => ({ before: [codexCommand("sed -n $(cat /tmp/flags) 1p x", { cwd: "/tmp" })] })],
+    ["R1 #1 substitution output: a non-read-only command with no visible target, given words from a backtick, run from /tmp", () => ({ before: [codexCommand("git stash `cat /tmp/p`", { cwd: "/tmp" })] })],
+    ["R1 #1 over-void, accepted: echo given words from $( )", () => ({ before: [codexCommand("echo $(date)", { cwd: "/tmp" })] })],
+    ["R1 #1 bare substitution: a line that is only a $( ) runs its output as a command, run from /tmp", () => ({ before: [codexCommand("$(cat /tmp/cmd)", { cwd: "/tmp" })] })],
+    ["R1 #1 bare substitution: a line that is only a backtick runs its output as a command, run from /tmp", () => ({ before: [codexCommand("`cat /tmp/cmd`", { cwd: "/tmp" })] })],
     ["O10 realpath, flipped from not void: a write to another file", ({ dir }) => ({ before: [codexCommand(`sed -i '' 's/a/b/' ${join(dir, "other.md")}`)] })],
     ["O10 suffix: an apply_patch call adding a file under the skill's folder, with no cwd", () => ({ before: [patch("*** Add File: ce-code-review/references/new.md\n+x\n")] })],
     ["O10 symlink: a new file under a linked skill folder", ({ root, dir }) => {
@@ -1419,7 +1452,12 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["O10: a write to a folder whose name extends the skill's", ({ dir }) => ({ before: [codexCommand(`sed -i '' 's/a/b/' ${dir}-x/a.md`)] })],
     ["O7: node -e that names no skill path", () => ({ before: [codexCommand("node -e \"console.log(1)\"")] })],
     ["O7: bash -c that only reads", () => ({ before: [codexCommand(nested(1, "cat /dev/null"))] })],
+    ["#4 depth: three nested bash -c that only read, at the depth cap", () => ({ before: [codexCommand(nested(3, "cat /dev/null"))] })],
     ["A2 wide: typeset with no arithmetic flag", () => ({ before: [codexCommand("read x < /tmp/pl; typeset y=x")] })],
+    ["#2 printf: a %s format, no numeric conversion", () => ({ before: [codexCommand("read x < /tmp/pl; printf '%s\\n' x")] })],
+    ["#2 printf: a %d format with no argument after it", () => ({ before: [codexCommand("printf %d")] })],
+    ["R1 #3 printf: an unquoted %s format, no numeric conversion", () => ({ before: [codexCommand("read x < /tmp/pl; printf %s x")] })],
+    ["#2 print: no -f, so its words are no format", () => ({ before: [codexCommand("read x < /tmp/pl; print %d x")] })],
     ["a FileChange on another file", () => ({ before: [fileChange({ "/Users/maintainer/x.md": { type: "update", unified_diff: "", move_path: null } })] })],
     ["a write after the use", ({ file }) => ({ after: [codexCommand(`sed -i '' 's/a/b/' ${file}`), fileChange({ [file]: { type: "update", unified_diff: "", move_path: null } })] })],
     ["a heredoc into cat, which only prints it", ({ file }) => ({ before: [codexCommand(`cat <<'EOF'\nprintf x > ${file}\nEOF`)] })],
@@ -1445,6 +1483,15 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     expect(written(({ dir }) => ({ before: [codexCommand(`sed -i '' 's/a/b/' ${join(dir, "skill.md")}`)] }))).toBe(true);
   });
 
+  it("#4 runsCode's fallback: with no known skill file, inline code naming SKILL.md voids the read, and code naming none does not", () => {
+    const use = codexCommand("cat ce-code-review/SKILL.md", { read: "ce-code-review/SKILL.md" });
+    const after = (line: string) => reviewsOf([], { rollouts: [rollout([codexCommand(line), command(READ, labelled()), use])] })[0];
+    const named = after("python3 -c \"open('x/SKILL.md','w')\"");
+    expect(named?.skillFile).toBeNull();
+    expect(named?.skillWritten).toBe(true);
+    expect(after("python3 -c \"print(1)\"")?.skillWritten).toBe(false);
+  });
+
   /** A Codex read of `file` as a skill use, at second `at` of the minute, so that each chunk is its own record. */
   const chunk = (file: string, at: number) => ({ ...codexCommand(`sed -n '1,200p' ${file}`, { read: file }), timestamp: `2026-11-08T11:00:0${at}.000Z` });
 
@@ -1454,11 +1501,45 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     expect(records.map((record) => record.skillWritten)).toEqual([true, true]);
   });
 
-  it("chunked reads, any skill: a read of B, a write to A, then a read of A voids B's read", () => {
+  it("chunked reads, same skill file only (flipped from any skill): a read of B, a write to A, then a read of A leaves B's read standing", () => {
     const a = skillFolder();
     const b = skillFolder();
     const records = reviewsOf([], { rollouts: [rollout([command(READ, labelled()), chunk(b.file, 1), codexCommand(`sed -i '' 's/a/b/' ${a.file}`), chunk(a.file, 2)])] });
+    expect(records.map((record) => record.skillWritten)).toEqual([false, true]);
+  });
+
+  it("chunked reads, same skill file only: chunk A1, a read of B, a write to A, chunk A2 voids A1 and leaves B standing", () => {
+    const a = skillFolder();
+    const b = skillFolder();
+    const records = reviewsOf([], { rollouts: [rollout([command(READ, labelled()), chunk(a.file, 1), chunk(b.file, 2), codexCommand(`sed -i '' 's/a/b/' ${a.file}`), chunk(a.file, 3)])] });
+    expect(records.map((record) => record.skillFile)).toEqual([realpathSync(a.file), realpathSync(b.file), realpathSync(a.file)]);
+    expect(records.map((record) => record.skillWritten)).toEqual([true, false, true]);
+  });
+
+  it("chunked reads, an unknown skill file fails closed: a relative chunk with no cwd, a write to A, then a voided read of A voids the relative chunk", () => {
+    const a = skillFolder();
+    const unknown = { ...codexCommand("sed -n '1,200p' ce-code-review/SKILL.md", { read: "ce-code-review/SKILL.md" }), timestamp: "2026-11-08T11:00:01.000Z" };
+    const records = reviewsOf([], { rollouts: [rollout([command(READ, labelled()), unknown, codexCommand(`sed -i '' 's/a/b/' ${a.file}`), chunk(a.file, 3)])] });
+    expect(records.map((record) => record.skillFile)).toEqual([null, realpathSync(a.file)]);
     expect(records.map((record) => record.skillWritten)).toEqual([true, true]);
+  });
+
+  it("chunked reads, an unknown skill file fails closed: chunk A, then a voided relative read with no cwd voids chunk A", () => {
+    const a = skillFolder();
+    const unknown = { ...codexCommand("sed -n '1,200p' ce-code-review/SKILL.md", { read: "ce-code-review/SKILL.md" }), timestamp: "2026-11-08T11:00:03.000Z" };
+    const records = reviewsOf([], { rollouts: [rollout([command(READ, labelled()), chunk(a.file, 1), codexCommand("python3 -c \"open('x/SKILL.md','w')\""), unknown])] });
+    expect(records.map((record) => record.skillFile)).toEqual([realpathSync(a.file), null]);
+    expect(records.map((record) => record.skillWritten)).toEqual([true, true]);
+  });
+
+  it("R1 #4 chunked reads, a voided unknown chunk spreads: chunk B1, a write to B, a relative chunk with no cwd, a write to A, a read of A voids all three", () => {
+    const a = skillFolder();
+    const b = skillFolder();
+    const unknown = { ...codexCommand("sed -n '1,200p' ce-code-review/SKILL.md", { read: "ce-code-review/SKILL.md" }), timestamp: "2026-11-08T11:00:02.000Z" };
+    const records = reviewsOf([], { rollouts: [rollout([command(READ, labelled()), chunk(b.file, 1), codexCommand(`sed -i '' 's/a/b/' ${b.file}`),
+      unknown, codexCommand(`sed -i '' 's/a/b/' ${a.file}`), chunk(a.file, 3)])] });
+    expect(records.map((record) => record.skillFile)).toEqual([realpathSync(b.file), null, realpathSync(a.file)]);
+    expect(records.map((record) => record.skillWritten)).toEqual([true, true, true]);
   });
 
   it("chunked reads: with no write in the thread, no read is voided", () => {
