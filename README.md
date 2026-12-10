@@ -411,8 +411,9 @@ also have surrounding quotes.
   holding a `$` or a backtick, which zsh can evaluate, as in `cat ${(e)x}`;
   any command whose words held a `$( )` or backtick substitution, since its
   output becomes words the gate cannot see, as in `rm $(cat f)` or
-  `sed -n $(cat f) 1p SKILL.md`, a choice that voids more than writes, as
-  `echo $(date)` does;
+  `sed -n $(cat f) 1p SKILL.md`, or that is only such a substitution, whose
+  output may be the command (`$(cat f)`), a choice that voids more than
+  writes, as `echo $(date)` and `X=$(cat f)` do;
   `cd`, `pushd` and `popd` are not read-only; any other command on a line
   whose `cd` or `pushd` may reach the skill's folder or one above it, or goes
   where the gate cannot tell, or whose moves would give more than 64 folders
