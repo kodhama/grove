@@ -472,9 +472,9 @@ function evaluatesArithmetic([name, ...words]) {
 /**
  * A command's words from each word that names a shell, an interpreter or a
  * command that may evaluate arithmetic (`typeset`, `printf` and `print`
- * among them), wherever it sits,
- * so a wrapper before it (`nohup`, `builtin`, `timeout 60`, `sudo noglob`)
- * hides none of them from `runsCode` and `evaluatesArithmetic`. It needs
+ * among them), wherever it sits, so a wrapper before it that keeps it as
+ * its own word (`nohup`, `builtin`, `timeout 60`, `sudo noglob`) hides it
+ * from neither `runsCode` nor `evaluatesArithmetic`. It needs
  * no list of wrappers, and voids more than runs: `echo bash -c x` is read
  * as `bash -c x`.
  */

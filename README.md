@@ -408,9 +408,11 @@ also have surrounding quotes.
   folder or any folder a `cd` or `pushd` on its line moves to, other than a
   read-only `cat`, `head`, `tail`, `grep`, `rg --no-config`, `wc`, `ls` or
   `sed -n` line range, each allowed a `2>/dev/null` or `2>&1`, with no word
-  holding a `$` or a backtick, which zsh can evaluate, as in `cat ${(e)x}`,
-  and no `$( )` or backtick substitution among its words, whose output
-  becomes words, as in `sed -n $(cat f) 1p SKILL.md`;
+  holding a `$` or a backtick, which zsh can evaluate, as in `cat ${(e)x}`;
+  any command whose words held a `$( )` or backtick substitution, since its
+  output becomes words the gate cannot see, as in `rm $(cat f)` or
+  `sed -n $(cat f) 1p SKILL.md`, a choice that voids more than writes, as
+  `echo $(date)` does;
   `cd`, `pushd` and `popd` are not read-only; any other command on a line
   whose `cd` or `pushd` may reach the skill's folder or one above it, or goes
   where the gate cannot tell, or whose moves would give more than 64 folders
@@ -418,13 +420,16 @@ also have surrounding quotes.
   name or `SKILL.md`, as inline code can, or a shell's `-c` code that would
   void as a line of its own, up to three shells deep; a command that
   evaluates arithmetic, which can run code from a value read at run time:
-  `let`, `integer`, `float`, zsh's `shift`, `return`, `exit`, `break`,
-  `continue` and `repeat`, a `typeset`, `declare`, `local`, `export` or
-  `readonly` given `-i`, `-E` or `-F`, or a `printf` or zsh's `print -f`
-  whose literal format holds a numeric conversion such as `%d` with a word
-  after it, and `test` and `[` as a fail-closed choice that voids more than
-  runs, since bash and zsh evaluate arithmetic only in `[[` and `(( ))`,
-  while ksh's `test` evaluates it; a command the gate cannot
+  `let`, `integer`, `float`, zsh's `shift`, `return`, `exit`, `bye`,
+  `logout`, `break`, `continue` and `repeat`, a `typeset`, `declare`,
+  `local`, `export` or `readonly` given `-i`, `-E` or `-F`, or a `printf` or
+  zsh's `print -f` whose literal format holds a numeric conversion such as
+  `%d`, or `%ld` with a length modifier, with a word after it, a format
+  attached to `-f` (`print -rf%d x`) or given to zsh's `printf` as an option
+  it does not know (`printf -%d x`) included, while a format that expands
+  voids anyway, and `test` and `[` as a fail-closed choice that voids more
+  than runs, since bash's and zsh's `test` and `[` do not evaluate an
+  operand as arithmetic, while ksh's do; a command the gate cannot
   read, such as one with an unquoted `()`, a function definition or a heredoc
   it is unsure of, or on a line with text the shell may evaluate that no
   command holds: a `$` or a backtick in a `for` list, a `case` word, an
@@ -433,8 +438,9 @@ also have surrounding quotes.
   cannot see: a heredoc's, `xargs`, or an interpreter given `-` or no
   script). The inline-code and arithmetic tests apply wherever a shell, an
   interpreter or an arithmetic command appears in a command's words, so a
-  wrapper such as `nohup`, `builtin`, `timeout 60` or `sudo` hides none of
-  them, and `echo bash -c x` voids as `bash -c x` would; so does a
+  wrapper that keeps that command as its own word (`nohup`, `builtin`,
+  `timeout 60`, `sudo`) hides neither test, and `echo bash -c x` voids as
+  `bash -c x` would; so does a
   `printf` or `print -f` anywhere in the words, as `echo printf %d x`
   does. A skill may be
   read in chunks, so once a Codex call fails so,
@@ -650,6 +656,12 @@ lets a consuming repo name the commit it pins by its version.
   such as `of=<skill>/SKILL.md` (`dd`), `--output=<path>`, or a leading
   setting such as `F=<path> python3 -c …` does not name the file to the
   gate, so the write it allows is missed. A later change fixes it.
+- **A command that runs a code string through a shell keeps the read.**
+  `env -S` (`--split-string`), `su -c`, `flock -c`, `watch` and
+  `tmux new-session` carry the shell and its code inside one word, so
+  `env -S "zsh -c 'rm -rf skills'"` and `flock /tmp/l -c "rm -rf skills"`,
+  run from the folder above `skills`, keep the read. A later change fixes
+  it.
 - **A shell's `-c` re-parse voids more than it runs.** It also reads the
   `$0` and positional words after the code as code, so
   `bash -c 'cat /dev/null' test` voids.
