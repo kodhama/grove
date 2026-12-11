@@ -541,8 +541,9 @@ function scan(line, heredoc = false, nested = true) {
       // gives its output's file as the word, so it marks its command.
       push("substitution", true);
     } else if (char === "(" && /[<>]/.test(text[i - 1]) && frame.at !== null) {
-      // A process substitution, `<(…)` or `>(…)`, runs a command as `$(` does.
-      push("substitution");
+      // A process substitution, `<(…)` or `>(…)`, runs a command as `$(` does,
+      // and marks its command as `$(` does: what the file gives can be code.
+      push("substitution", true);
     } else if (char === "(" && wordStart && frame.at !== null && after === "(" && (frame.command || frame.arithmetic) && closesAsArithmetic(i)) {
       push("arithmetic-command");
     } else if (char === "(" && !frame.command && !frame.skip && frame.at !== null && frame.parens.at(-1) !== "word" && matchAt(EMPTY_PARENS, i)) {

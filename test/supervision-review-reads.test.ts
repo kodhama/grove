@@ -1446,6 +1446,10 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["2b-i #1 << in a body: a quoted <<'Y' inside an unquoted heredoc body hides no $( ), run in its root", ({ root }) => ({ before: [codexCommand("cat <<EOF\n<<'Y'\n$(rm -rf skills)\nY\nEOF", { cwd: root })] })],
     ["2b-i #1 =( ): zsh's =( ) runs its commands, run in its root", ({ root }) => ({ before: [codexCommand("cat =(rm -rf skills)", { cwd: root })] })],
     ["2b-i #1 =( ): a read-only command given a =( ) word is flagged as for $( ), run from /tmp", () => ({ before: [codexCommand("cat =(cat /tmp/x)", { cwd: "/tmp" })] })],
+    ["2b-i #2 <( ): cat given a <( ) whose sed writes the file, run from /tmp", ({ file }) => ({ before: [codexCommand(`cat <(sed -n 'w ${file}' /tmp/x)`, { cwd: "/tmp" })] })],
+    ["2b-i #2 >( ): diff given a >( ) whose sed writes the file, run from /tmp", ({ file }) => ({ before: [codexCommand(`diff /tmp/x >(sed -n 'w ${file}')`, { cwd: "/tmp" })] })],
+    ["2b-i #2 <( ): sed -n -f given its script from a <( ), run from /tmp", () => ({ before: [codexCommand("sed -n -f <(cat /tmp/s) x", { cwd: "/tmp" })] })],
+    ["2b-i #2 <( ) (a pin, its relative words resolve under the folder): sed -n -f <(echo 'w SKILL.md') x, run in the skill's folder", ({ dir }) => ({ before: [codexCommand("sed -n -f <(echo 'w SKILL.md') x", { cwd: dir })] })],
   ])("void: %s", (_what, make) => {
     expect(written(make)).toBe(true);
   });
