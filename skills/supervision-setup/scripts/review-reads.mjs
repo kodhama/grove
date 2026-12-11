@@ -335,6 +335,9 @@ function readsOnly([name, ...words], substituted = false) {
   return READ_ONLY.has(name) || (name === "sed" && sedPrints(rest));
 }
 
+/** A word's text after each `=` in it, as a `key=value`, `--option=value` or `NAME=value` word gives a path. */
+const afterEquals = (word) => [...word.matchAll(/=/g)].map(({ index }) => word.slice(index + 1));
+
 /** A redirect word: `<`, `>`, `2>`, `&>`, `<<<` and the like, with its target attached or not. */
 const REDIRECT = /^(?:\d*|&)[<>]/;
 
@@ -600,13 +603,14 @@ function runsCode([name, ...words], bases, file, depth) {
  */
 function lineWrites(line, cwd, file, depth) {
   if (depth > MAX_DEPTH) return true;
-  const { commands, substituted, closed, heredoc } = shellCommands(line);
+  const { commands, substituted, settings, closed, heredoc } = shellCommands(line);
   if (!closed) return true;
   const { bases, reaches } = shellBases(commands, cwd, file);
   const namesFromABase = (part) => bases.some((base) => namesFile(part, base, file));
   return commands.some((words, at) => !readsOnly(words, substituted[at]) && (reaches || substituted[at] || takesHiddenText(words, heredoc)
     || runsFrom(words).some((run) => runsCode(run, bases, file, depth) || evaluatesArithmetic(run))
-    || words.some((word) => EXPANDS.test(word) || [word, ...word.split(/[<>|&]+/)].some(namesFromABase))));
+    || [...settings[at], ...words].some((word) => [word, ...afterEquals(word)].some((part) => EXPANDS.test(part))
+      || [word, ...word.split(/[<>|&]+/), ...afterEquals(word)].some(namesFromABase))));
 }
 
 /**

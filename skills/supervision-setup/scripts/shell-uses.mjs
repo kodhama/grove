@@ -660,26 +660,31 @@ export function shellCommands(line) {
   let evaluatedSetting = false;
   const command = (words) => {
     const start = words.findIndex((word) => !SETTING.test(word));
-    evaluatedSetting ||= words.slice(0, start < 0 ? words.length : start).some((word) => EVALUATED.test(word));
+    const settings = words.slice(0, start < 0 ? words.length : start);
+    evaluatedSetting ||= settings.some((word) => EVALUATED.test(word));
     if (start < 0) return [];
     const [first, ...rest] = words.slice(start);
     const name = first.replace(/^\(+|\)+$/g, "");
-    if (basename(name) !== "env") return [name ? [name, ...rest] : rest];
+    if (basename(name) !== "env") return [{ words: name ? [name, ...rest] : rest, settings }];
     let run = 0;
     while (run < rest.length && rest[run].startsWith("-")) {
       run += ENV_VALUE_OPTIONS.has(rest[run]) || ENV_VALUE_FLAGS.test(rest[run]) ? 2 : 1;
     }
-    return [[name, ...rest], ...(run < rest.length ? command(rest.slice(run)) : [])];
+    return [{ words: [name, ...rest], settings }, ...(run < rest.length ? command(rest.slice(run)) : [])];
   };
   const { found, held, closed, lost, heredoc, unsure, evaluates } = commandTexts(line);
   const read = found.flatMap((part, at) => {
-    const named = command(shellWords(part).filter(Boolean)).filter((words) => words.length > 0);
+    const named = command(shellWords(part).filter(Boolean)).filter(({ words }) => words.length > 0);
     // A part with no command left but a substitution runs its output as one (`$(cat f)`): keep it, empty and flagged.
-    return (named.length > 0 ? named : held[at] === true ? [[]] : []).map((words) => ({ words, substituted: held[at] === true }));
+    return (named.length > 0 ? named : held[at] === true ? [{ words: [], settings: [] }] : [])
+      .map(({ words, settings }) => ({ words, settings, substituted: held[at] === true }));
   });
   const commands = read.map(({ words }) => words);
   const empty = commands.length === 0 && !/^(?:[ \t]*(?:#.*)?(?:\n|$))*$/.test(line);
-  return { commands, substituted: read.map(({ substituted }) => substituted), closed: closed && !lost && !unsure && !evaluates && !evaluatedSetting && !empty, heredoc };
+  return {
+    commands, substituted: read.map(({ substituted }) => substituted), settings: read.map(({ settings }) => settings),
+    closed: closed && !lost && !unsure && !evaluates && !evaluatedSetting && !empty, heredoc,
+  };
 }
 
 /**

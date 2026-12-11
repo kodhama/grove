@@ -1475,6 +1475,10 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["2b-i #5 moves: noglob cd away from the cwd, then a ../ path to a folder above the skill", ({ root }) => ({ before: [codexCommand(`noglob cd ${root}/work/sub && rm -rf ../../skills`, { cwd: join(root, "work") })] })],
     ["2b-i #5 moves: command cd away from the cwd, then a ../ path to a folder above the skill", ({ root }) => ({ before: [codexCommand(`command cd ${root}/work/sub && rm -rf ../../skills`, { cwd: join(root, "work") })] })],
     ["2b-i #5 moves: builtin pushd away from the cwd, then a ../ path to a folder above the skill", ({ root }) => ({ before: [codexCommand(`builtin pushd ${root}/work/sub && rm -rf ../../skills`, { cwd: join(root, "work") })] })],
+    ["2b-i #6 key=value: dd of= names the file", ({ file }) => ({ before: [codexCommand(`dd if=/dev/zero of=${file}`)] })],
+    ["2b-i #6 --option=value: curl --output= names the file", ({ file }) => ({ before: [codexCommand(`curl --output=${file} https://example.invalid/x`)] })],
+    ["2b-i #6 a leading setting names the file, for python3 -c", ({ file }) => ({ before: [codexCommand(`F=${file} python3 -c "import os; open(os.getenv('F'),'w')"`)] })],
+    ["2b-i #6 a setting env gives names the file, for python3 -c", ({ file }) => ({ before: [codexCommand(`env F=${file} python3 -c "import os; open(os.getenv('F'),'w')"`)] })],
   ])("void: %s", (_what, make) => {
     expect(written(make)).toBe(true);
   });
@@ -1506,6 +1510,7 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["2b-i #4 su -c: code that only reads, run in its root", ({ root }) => ({ before: [codexCommand("su root -c 'cat /dev/null'", { cwd: root })] })],
     ["2b-i #4 watch: code that only reads, run in its root", ({ root }) => ({ before: [codexCommand("watch -n 5 'cat /dev/null'", { cwd: root })] })],
     ["2b-i #4 tmux new-session: code that only reads, run in its root", ({ root }) => ({ before: [codexCommand("tmux new-session -d 'cat /dev/null'", { cwd: root })] })],
+    ["2b-i #6 key=value: dd of= names an unrelated file", () => ({ before: [codexCommand("dd if=/dev/zero of=/Users/maintainer/x count=1")] })],
   ])("not void: %s", (_what, make) => {
     expect(written(make)).toBe(false);
   });
