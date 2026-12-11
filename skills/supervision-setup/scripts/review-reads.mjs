@@ -551,6 +551,80 @@ const TMUX_HERE = new Set(["new-session", "new"]);
 const TMUX_ELSEWHERE = new Set(["new-window", "neww", "split-window", "splitw", "respawn-pane", "respawnp", "respawn-window", "respawnw"]);
 
 /**
+ * How a code runner reads its own options, as getopt does: `flags`, the
+ * short letters that take no value; `values`, those that take one, the rest
+ * of the word or the next word; `longs`, each long name with the short
+ * letter it stands for, or what it takes (`false` nothing, `true` a value
+ * after `=` or the next word, `"optional"` a value only after `=`); `code`, the
+ * letters whose value is code; `permutes`, whether its options may follow
+ * other words (GNU getopt's default), where else they end at the first word
+ * that is no option, or at `--`; `dash`, whether a lone `-` is an option.
+ * `codeAnywhere` marks a runner once read by finding its code letter
+ * anywhere in a group: a group whose value holds a code letter voids, so a
+ * line that reading voided still voids.
+ */
+const RUNNER_OPTIONS = {
+  tmux: { flags: "2CDhlNuVv", values: "cfLST", longs: {}, code: "c" },
+};
+
+/**
+ * A code runner's own options, read by its grammar (`RUNNER_OPTIONS`):
+ * `options`, each as `{ name, value, at }`, `name` its short letter (a long
+ * one that stands for a letter gives that letter) or its long name, `value`
+ * its value or null, and `at` the index of the word that ends it; and `end`,
+ * the index of the first word past them. A long name that is not one of the
+ * runner's, but starts the name of a long option that carries code, is that
+ * option, as getopt takes an unambiguous prefix. Null where the gate cannot
+ * read them with certainty: a letter or a long name the grammar does not
+ * hold, a value missing or given to an option that takes none, or, for a
+ * `codeAnywhere` runner, a group's value holding a code letter.
+ */
+function runnerOptions({ flags, values, longs, code, permutes = false, dash = false, codeAnywhere = false }, words) {
+  const options = [];
+  const codeLongs = Object.keys(longs).filter((name) => code.includes(longs[name]));
+  for (let i = 0; i < words.length; i += 1) {
+    const word = words[i];
+    if (word === "-" && dash) continue;
+    if (word === "--" || !word.startsWith("-") || word === "-") {
+      if (permutes) continue;
+      return { options, end: word === "--" ? i + 1 : i };
+    }
+    if (word.startsWith("--")) {
+      const eq = word.indexOf("=");
+      const typed = word.slice(2, eq < 0 ? undefined : eq);
+      const name = Object.hasOwn(longs, typed) ? typed : codeLongs.find((long) => long.startsWith(typed));
+      if (name === undefined) return null;
+      const stands = typeof longs[name] === "string" && longs[name] !== "optional" ? longs[name] : null;
+      const takes = stands === null ? longs[name] : values.includes(stands);
+      let value = null;
+      if (takes === true) value = eq >= 0 ? word.slice(eq + 1) : words[++i];
+      else if (eq >= 0) {
+        if (takes !== "optional") return null;
+        value = word.slice(eq + 1);
+      }
+      if (value === undefined) return null;
+      options.push({ name: stands ?? name, value, at: i });
+      continue;
+    }
+    for (let k = 1; k < word.length; k += 1) {
+      const letter = word[k];
+      if (flags.includes(letter)) {
+        options.push({ name: letter, value: null, at: i });
+        continue;
+      }
+      if (!values.includes(letter)) return null;
+      const attached = word.slice(k + 1);
+      if (codeAnywhere && !code.includes(letter) && [...code].some((codeLetter) => attached.includes(codeLetter))) return null;
+      const value = attached || words[++i];
+      if (value === undefined) return null;
+      options.push({ name: letter, value, at: i });
+      break;
+    }
+  }
+  return { options, end: words.length };
+}
+
+/**
  * The values given to an option: the letter `short` in a group of short
  * options, its value the rest of the word or the next word, or a long option
  * in `longs`, its value after `=` or the next word. Null when one has none.
@@ -586,13 +660,14 @@ const fromEachStart = (words) => words.flatMap((word, i) => (word.startsWith("-"
  * (`splitCode`);
  * the `-c` or `--command` code of `su` (or `--session-command`) and `flock`;
  * `watch`'s words, and the words after tmux's `new-session`, each tried from
- * every word that is no option. Null when the gate cannot tell what code it
+ * every word that is no option; tmux's own `-c` code, read by its option
+ * grammar (`runnerOptions`). Null when the gate cannot tell what code it
  * runs, or from where: a value missing, an `env` string with an escape,
- * `su` with no code (it runs a shell
- * on its input) or as a login (`-`, `-l`, `--login`: from the user's home),
- * `env -C` or `--chdir`, tmux's `-c`, and the tmux commands that run from a
- * session's or a pane's folder (`new-window`, `split-window`,
- * `respawn-pane`, `respawn-window`).
+ * `su` with no code (it runs a shell on its input) or as a login (`-`,
+ * `-l`, `--login`: from the user's home), `env -C` or `--chdir`, a `-c`
+ * with tmux's `new-session`, tmux options it cannot read, and the tmux
+ * commands that run from a session's or a pane's folder (`new-window`,
+ * `split-window`, `respawn-pane`, `respawn-window`).
  */
 function codeOf(command, words) {
   if (command === "eval") return [words.join(" ")];
@@ -623,9 +698,11 @@ function codeOf(command, words) {
   }
   if (command === "watch") return fromEachStart(words);
   if (command === "tmux") {
-    if (words.some((word) => TMUX_ELSEWHERE.has(word))) return null;
+    const own = runnerOptions(RUNNER_OPTIONS.tmux, words);
+    if (own === null || words.some((word) => TMUX_ELSEWHERE.has(word))) return null;
+    const codes = own.options.flatMap(({ name, value }) => (name === "c" ? [value] : []));
     const at = words.findIndex((word) => TMUX_HERE.has(word));
-    if (at < 0) return [];
+    if (at < 0) return codes;
     return words.some((word) => /^-[^-]*c/.test(word)) ? null : fromEachStart(words.slice(at + 1));
   }
   return null;

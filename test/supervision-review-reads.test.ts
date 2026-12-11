@@ -1472,6 +1472,9 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["2b-i #4 a missing value: env -S with nothing after it", () => ({ before: [codexCommand("env -S", { cwd: "/tmp" })] })],
     ["2b-i R1 #2 env -S escapes: a \\_ env splits on, naming the file relatively, run in its root", ({ root }) => ({ before: [codexCommand("env -S 'rm\\_skills/ce-code-review/SKILL.md'", { cwd: root })] })],
     ["2b-i R1 #2 env -S escapes: a \\t in --split-string=, run in its root", ({ root }) => ({ before: [codexCommand("env --split-string='rm\\t-rf\\tskills'", { cwd: root })] })],
+    ["2b-i R1 #3 tmux's own -c: its code is read again, run in its root", ({ root }) => ({ before: [codexCommand("tmux -c 'rm -rf skills'", { cwd: root })] })],
+    ["2b-i R1 #3 tmux's own -c, the last letter of a group, run in its root", ({ root }) => ({ before: [codexCommand("tmux -vc 'rm -rf skills'", { cwd: root })] })],
+    ["2b-i R1 #3 tmux's own -c after a value option, run in its root", ({ root }) => ({ before: [codexCommand("tmux -L work -c 'rm -rf skills'", { cwd: root })] })],
     ["2b-i #5 moves: chdir away from the cwd, then a ../ path to a folder above the skill", ({ root }) => ({ before: [codexCommand(`chdir ${root}/work/sub && rm -rf ../../skills`, { cwd: join(root, "work") })] })],
     ["2b-i #5 moves: builtin cd away from the cwd, then a ../ path to a folder above the skill", ({ root }) => ({ before: [codexCommand(`builtin cd ${root}/work/sub && rm -rf ../../skills`, { cwd: join(root, "work") })] })],
     ["2b-i #5 moves: noglob cd away from the cwd, then a ../ path to a folder above the skill", ({ root }) => ({ before: [codexCommand(`noglob cd ${root}/work/sub && rm -rf ../../skills`, { cwd: join(root, "work") })] })],
@@ -1531,6 +1534,7 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["2b-i #6 key=value: dd of= names an unrelated file", () => ({ before: [codexCommand("dd if=/dev/zero of=/Users/maintainer/x count=1")] })],
     ["2b-i #7 uncounted moves: a for loop's cd .. with no write after it, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("for i in 1 2 3; do cd ..; done; pwd", { cwd: join(root, "a", "b", "c") })] })],
     ["2b-i #7 uncounted moves: a for loop's cd .., then a write to an absolute path elsewhere, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("for i in 1 2 3; do cd ..; done; touch /Users/maintainer/x", { cwd: join(root, "a", "b", "c") })] })],
+    ["2b-i R1 #3 tmux's own -c (a pin): code that only reads, run in its root", ({ root }) => ({ before: [codexCommand("tmux -vc 'cat /dev/null'", { cwd: root })] })],
     ["2b-i R1 #1 a pure move is exempt: evals whose code only moves, then pwd, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("eval 'cd ..'; builtin eval 'noglob cd ..'; pwd", { cwd: join(root, "a", "b", "c") })] })],
   ])("not void: %s", (_what, make) => {
     expect(written(make)).toBe(false);
