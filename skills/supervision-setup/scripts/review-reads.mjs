@@ -549,6 +549,21 @@ const CODE_RUNNERS = new Set(["eval", "env", "su", "flock", "watch", "tmux"]);
 const TMUX_HERE = new Set(["new-session", "new"]);
 /** The tmux commands whose command runs from a session's or a pane's folder, which the gate cannot tell. */
 const TMUX_ELSEWHERE = new Set(["new-window", "neww", "split-window", "splitw", "respawn-pane", "respawnp", "respawn-window", "respawnw"]);
+/** The tmux commands that make a pane, each name with its alias. */
+const TMUX_PANES = [["new-session", "new"], ["new-window", "neww"], ["split-window", "splitw"], ["respawn-pane", "respawnp"], ["respawn-window", "respawnw"]];
+
+/**
+ * The pane-making tmux command a command word names, as tmux takes the
+ * shortest unambiguous form of a command: a name or an alias given whole,
+ * else the one whose name or alias the word starts. Undefined when it
+ * names none; null when it starts several, which the gate cannot place.
+ */
+function tmuxPane(word) {
+  const whole = TMUX_PANES.find((names) => names.includes(word));
+  if (whole) return whole[0];
+  const started = TMUX_PANES.filter((names) => word !== "" && names.some((name) => name.startsWith(word)));
+  return started.length > 1 ? null : started[0]?.[0];
+}
 
 /**
  * How a code runner reads its own options, as getopt does: `flags`, the
@@ -686,13 +701,15 @@ const fromEachStart = (words) => words.flatMap((word, i) => (word.startsWith("-"
  * `--session-command`) and `flock`, with the older reading, a `c` anywhere
  * in a group, beside it; `watch`'s words, and the words after tmux's
  * `new-session`, each tried from every word that is no option; and tmux's
- * own `-c` code. Null when the gate cannot tell what code it runs, or from
+ * own `-c` code, a command word read as tmux reads it (`tmuxPane`). Null
+ * when the gate cannot tell what code it runs, or from
  * where: options the grammar cannot read with certainty, a value missing, an
  * `env` string with an escape, `su` with no code (it runs a shell on its
  * input) or as a login (`-`, `-l`, `--login`: from the user's home),
- * `env -C` or `--chdir`, a `-c` with tmux's `new-session`, and the tmux
- * commands that run from a session's or a pane's folder (`new-window`,
- * `split-window`, `respawn-pane`, `respawn-window`).
+ * `env -C` or `--chdir`, a `-c` with tmux's `new-session`, a tmux command
+ * word that starts several pane-making commands, and the tmux commands that
+ * run from a session's or a pane's folder (`new-window`, `split-window`,
+ * `respawn-pane`, `respawn-window`).
  */
 function codeOf(command, words) {
   if (command === "eval") return [words.join(" ")];
@@ -714,9 +731,13 @@ function codeOf(command, words) {
   }
   if (command === "watch") return fromEachStart(words);
   if (command === "tmux") {
-    if (words.some((word) => TMUX_ELSEWHERE.has(word))) return null;
-    const at = words.findIndex((word) => TMUX_HERE.has(word));
-    if (at < 0) return codes.map(({ value }) => value);
+    // Its command words: the first past its own options, and each after a word ending in `;`, which ends a command.
+    const named = [own.end, ...words.flatMap((word, i) => (i >= own.end && word.endsWith(";") ? [i + 1] : []))]
+      .filter((i) => i < words.length).map((i) => [i, tmuxPane(words[i])]);
+    if (words.some((word) => TMUX_ELSEWHERE.has(word)) || named.some(([, pane]) => pane === null || (pane && pane !== "new-session"))) return null;
+    const here = [...words.flatMap((word, i) => (TMUX_HERE.has(word) ? [i] : [])), ...named.flatMap(([i, pane]) => (pane ? [i] : []))];
+    if (here.length === 0) return codes.map(({ value }) => value);
+    const at = Math.min(...here);
     return words.some((word) => /^-[^-]*c/.test(word)) ? null : fromEachStart(words.slice(at + 1));
   }
   return null;
