@@ -157,7 +157,10 @@ const EVALUATED = /[$`]/;
  * body itself is text; inside a `$(` or backtick in it, quotes are quotes
  * again. A body whose `$(` or backtick never closes runs nothing, and hides
  * nothing after it. `lost` and `unsure` are the body's own, as `scan` gives
- * them.
+ * them. A `<<` in an unquoted body is text to the shell, not a heredoc, so a
+ * body that holds one is also read again whole, with no heredoc taken out of
+ * it, and the commands of both readings count: a `$(` behind a quoted
+ * `<<'Y'` in it is found.
  */
 const heredocCommands = (body) => {
   const read = (nested) => {
@@ -189,14 +192,17 @@ const heredocCommands = (body) => {
  * arithmetic (`$((`, `((`) or a `[[` test. A heredoc's body is
  * read on its own, where it stood: an unquoted one's for the commands it
  * expands, any other's dropped; a `<<<` here-string is no heredoc. `held`
- * flags each command whose words held a `$(` or backtick (`scan`).
+ * flags each command whose words held a `$(`, a backtick, a process
+ * substitution or zsh's `=(` (`scan`). `loops` says a `for`, `select`,
+ * `while` or `until` starts where a command can.
  * Outside quotes `&&`, `||`, `;`, `|&`, a `|` or `&` that is not part of a
  * redirect (`>|`, `2>&1`) and a newline end a command; inside quotes they are text, and
  * quoted text stays inside its word; in a `$'…'` quote a backslash escapes
  * the next character, a quote included. A `$(` or a backtick outside single
  * quotes and not escaped opens a command that ends at its matching `)` or
  * backtick, and inside double quotes the quotes resume after it; so does a
- * process substitution's `<(` or `>(`. A `$((` opens arithmetic, which is
+ * process substitution's `<(` or `>(`, and zsh's `=(` where a word starts,
+ * though not an array's `a=(`. A `$((` opens arithmetic, which is
  * no command, though a `$(` inside it is. A `${` runs to its matching `}`,
  * a `)` or a separator inside it being text.
  *
@@ -268,7 +274,9 @@ function commandTexts(line) {
  * whether any operator was taken out. `unsure` says one was taken through
  * that trimmed line, or after a `#`, a quote or a backtick anywhere before
  * it, on its line or an earlier one, where it may sit in a comment or a
- * quote and run nothing.
+ * quote and run nothing. An operator after an odd run of backslashes, as
+ * in `cat \<<EOF`, starts no heredoc: its lines stay, read as commands,
+ * and it is still read as above, its body too, so nothing is read less.
  */
 function readHeredocs(line) {
   const lines = line.split("\n");
@@ -306,8 +314,10 @@ function readHeredocs(line) {
  * A line's commands as text, and whether it closed every quote, `$(`,
  * backtick and `${` it opened, with `commandTexts`'s `lost` and `heredoc`,
  * and `held`, one flag per entry of `found`, true when that command's words
- * held a `$(` or backtick substitution. A heredoc's body is scanned as a line that
- * starts inside a double quote no `"` closes. `unsure` says the line, or a
+ * held a `$(` or backtick substitution, a process substitution or zsh's
+ * `=(`, and `loops`. A heredoc's body is scanned as a line that
+ * starts inside a double quote no `"` closes, and with `nested` false, as
+ * one more reading of such a body, no heredoc is taken out. `unsure` says the line, or a
  * heredoc body in it, holds a heredoc operator `readHeredocs` is unsure of,
  * or an unquoted `()` or a function definition, which this scan does not
  * always read as zsh does.
@@ -316,7 +326,8 @@ function scan(line, heredoc = false, nested = true) {
   const { text, bodies, fed, unsure: unsureHeredoc } = nested ? readHeredocs(line) : { text: line, bodies: [], fed: false, unsure: false };
   const found = [""];
   // Whether each command's words held a `$(` or backtick substitution, which
-  // the scan lifts out as a command of its own: its output becomes words.
+  // the scan lifts out as a command of its own: its output becomes words; or
+  // a process substitution or zsh's `=(`, whose file may hold code.
   const held = [false];
   let lost = false;
   let unsure = unsureHeredoc;
@@ -656,9 +667,12 @@ function shellWords(part) {
  * its own, whose output the shell splits into its words; a command left
  * with no words but such a substitution (`$(cat f)`, `X=$(cat f)`) stays,
  * empty and flagged, since the output may be the command. A process
- * substitution's `<(` or `>(` is lifted too, but gives a path, not words,
- * so it does not mark its command. `commands` depends on neither `unsure`
- * nor `evaluates`.
+ * substitution's `<(` or `>(`, and zsh's `=(`, is lifted and marks its
+ * command too: it gives a file, whose text the command may run as code.
+ * `settings` holds, one list per command, the leading `NAME=value` settings
+ * skipped before it, and `loops` says the line holds a `for`, `select`,
+ * `while` or `until` loop. `commands` depends on neither `unsure` nor
+ * `evaluates`.
  */
 export function shellCommands(line) {
   let evaluatedSetting = false;

@@ -279,7 +279,7 @@ function ownRecords({ recorded, first }, sidecar = null) {
 
 /**
  * Commands that only read, when no word of theirs redirects (F11). `cd`,
- * `pushd` and `popd` are not on it: zsh can evaluate a `cd` operand, as in
+ * `pushd`, `chdir` and `popd` are not on it: zsh can evaluate a `cd` operand, as in
  * `cd ${(e)x}`, so a move's own words still void as any other command's do,
  * and `shellBases` tracks where a move goes for the commands after it.
  */
@@ -384,13 +384,20 @@ function namesFile(path, cwd, file) {
 
 /**
  * Where a line's relative words may be resolved from (`bases`): the item's
- * `cwd`, and each `cd` or `pushd` operand on the line resolved against every
- * base before it, a union that holds for any order the commands run in. A
- * `popd` returns only to a base already held. `reaches` says a move may have
- * reached `file`'s folder or one above it, or gone where the gate cannot
- * tell: an operand that expands, starts with `-` or `+`, is missing (HOME)
- * or not alone (zsh's `cd old new`), or is relative with no base; or the
- * moves would hold more than `MAX_BASES` distinct bases, where it stops.
+ * `cwd`, and each `cd`, `pushd` or `chdir` operand on the line resolved
+ * against every base before it, a union that holds for any order the
+ * commands run in. A move is read at any suffix of a command's words, so
+ * `builtin cd` and `noglob cd` count, and `echo cd x` adds a base too, an
+ * accepted over-void. A `popd` returns only to a base already held.
+ * `reaches` says a move may have reached `file`'s folder or one above it,
+ * or gone where the gate cannot tell: an operand that expands, starts with
+ * `-` or `+`, is missing (HOME) or not alone (zsh's `cd old new`), or is
+ * relative with no base; or the moves would hold more than `MAX_BASES`
+ * distinct bases, where it stops. `uncounted` says a move may run any
+ * number of times, so the bases cannot hold where it went: a move on a line
+ * that loops (`loops`, from the scan, or a `repeat` or `foreach` word), or
+ * a move or `eval` in the code `eval` runs. `movers` holds the indexes of
+ * the commands that move.
  */
 function shellBases(commands, cwd, file, loops = false) {
   const bases = [cwd];
@@ -494,7 +501,8 @@ function evaluatesArithmetic([name, ...words]) {
  * command that may evaluate arithmetic (`typeset`, `printf` and `print`
  * among them), wherever it sits, so a wrapper before it that keeps it as
  * its own word (`nohup`, `builtin`, `timeout 60`, `sudo noglob`) hides it
- * from neither `runsCode` nor `evaluatesArithmetic`. It needs
+ * from neither `runsCode` nor `evaluatesArithmetic`. So does each word that
+ * names a command in `CODE_RUNNERS`, as in `builtin eval`. It needs
  * no list of wrappers, and voids more than runs: `echo bash -c x` is read
  * as `bash -c x`.
  */
@@ -586,7 +594,9 @@ function codeOf(command, words) {
  * folder's path, the folder's name or `SKILL.md`, as inline code such as
  * `python3 -c "open('<file>','w')"` does; or a shell's `-c` code, read as
  * a line of its own from every base, so `bash -lc 'rm -rf ..'` run under
- * the folder is caught.
+ * the folder is caught. The code a command in `CODE_RUNNERS` runs
+ * (`codeOf`) is read the same way, and where the gate cannot tell that
+ * code or the folder it runs from, the command may write.
  */
 function runsCode([name, ...words], bases, file, depth) {
   const command = basename(name);
@@ -614,8 +624,12 @@ function runsCode([name, ...words], bases, file, depth) {
  * runs code naming the file (`runsCode`), that evaluates arithmetic on a
  * value read at run time (`evaluatesArithmetic`), each tested from every
  * word that names such a command (`runsFrom`), or with a word that names the file
- * from any base or that the shell would expand. Past `MAX_DEPTH` shells deep
- * it fails closed.
+ * from any base or that the shell would expand, the word's text after each
+ * `=` tested as the word is, and the leading `NAME=value` settings the
+ * command was given too (`settings`). On a line whose moves the gate cannot
+ * count (`uncounted`), such a command that does not move voids when any of
+ * its words or settings is relative: neither absolute nor an option. Past
+ * `MAX_DEPTH` shells deep it fails closed.
  */
 function lineWrites(line, cwd, file, depth) {
   if (depth > MAX_DEPTH) return true;
