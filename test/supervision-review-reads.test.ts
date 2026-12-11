@@ -1505,6 +1505,27 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
       ["split-w after a command-ending ;", "tmux new-session -d 'cat /dev/null' \\; split-w 'cat /dev/null'"],
     ] as [string, string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
       [`2b-i R1 #5 tmux abbreviation: ${what}, whose folder the gate cannot tell, run from /tmp`, () => ({ before: [codexCommand(line, { cwd: "/tmp" })] })]),
+    ...([
+      ["env -u takes a value, so -S after it is read", "env -u X -S 'rm -rf skills'"],
+      ["env --unset takes a value, so -S after it is read", "env --unset X -S 'rm -rf skills'"],
+      ["env -a takes a value, so -S after it is read", "env -a X -S 'rm -rf skills'"],
+      ["env --argv0 takes a value, so -S after it is read", "env --argv0 X -S 'rm -rf skills'"],
+      ["flock --command= after the lock file", "flock /tmp/l --command='rm -rf skills'"],
+      ["tmux new, new-session's alias", "tmux new -d 'rm -rf skills'"],
+      ["su --command= read again beside a -c that only reads", "su -c 'cat /dev/null' --command='rm -rf skills' root"],
+    ] as [string, string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
+      [`2b-i R1 #6 pin: ${what}, run in its root`, ({ root }) => ({ before: [codexCommand(line, { cwd: root })] })]),
+    ...([
+      ["su -l runs from the user's home", "su -l root -c 'cat /dev/null'"],
+      ["su --login runs from the user's home", "su --login root -c 'cat /dev/null'"],
+      ["env --chdir moves its command's folder", "env --chdir=/tmp -S 'cat /dev/null'"],
+      ["tmux split-window runs in the session's folder", "tmux split-window 'cat /dev/null'"],
+      ["tmux neww runs in the session's folder", "tmux neww 'cat /dev/null'"],
+      ["tmux respawn-pane runs in the pane's folder", "tmux respawn-pane 'cat /dev/null'"],
+      ["tmux respawn-window runs in the pane's folder", "tmux respawn-window 'cat /dev/null'"],
+    ] as [string, string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
+      [`2b-i R1 #6 pin, over-void accepted: ${what}, run from /tmp`, () => ({ before: [codexCommand(line, { cwd: "/tmp" })] })]),
+    ["2b-i R1 #6 pin: a value after a second = names the file", ({ file }) => ({ before: [codexCommand(`cp x a=b=${file}`)] })],
     ["2b-i #5 moves: chdir away from the cwd, then a ../ path to a folder above the skill", ({ root }) => ({ before: [codexCommand(`chdir ${root}/work/sub && rm -rf ../../skills`, { cwd: join(root, "work") })] })],
     ["2b-i #5 moves: builtin cd away from the cwd, then a ../ path to a folder above the skill", ({ root }) => ({ before: [codexCommand(`builtin cd ${root}/work/sub && rm -rf ../../skills`, { cwd: join(root, "work") })] })],
     ["2b-i #5 moves: noglob cd away from the cwd, then a ../ path to a folder above the skill", ({ root }) => ({ before: [codexCommand(`noglob cd ${root}/work/sub && rm -rf ../../skills`, { cwd: join(root, "work") })] })],
@@ -1565,6 +1586,7 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["2b-i #7 uncounted moves: a for loop's cd .. with no write after it, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("for i in 1 2 3; do cd ..; done; pwd", { cwd: join(root, "a", "b", "c") })] })],
     ["2b-i #7 uncounted moves: a for loop's cd .., then a write to an absolute path elsewhere, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("for i in 1 2 3; do cd ..; done; touch /Users/maintainer/x", { cwd: join(root, "a", "b", "c") })] })],
     ["2b-i R1 #5 tmux abbreviation (a pin): new-sess with code that only reads, run in its root", ({ root }) => ({ before: [codexCommand("tmux new-sess -d 'cat /dev/null'", { cwd: root })] })],
+    ["2b-i R1 #6 pin: tmux new is new-session's alias, not a start of several commands, its code read again, run in its root", ({ root }) => ({ before: [codexCommand("tmux new -d 'cat /dev/null'", { cwd: root })] })],
     ["2b-i R1 #5 tmux (a pin): a command that makes no pane, run in its root", ({ root }) => ({ before: [codexCommand("tmux send-keys -t work 'cat /dev/null' Enter", { cwd: root })] })],
     ["2b-i R1 #3 tmux's own -c (a pin): code that only reads, run in its root", ({ root }) => ({ before: [codexCommand("tmux -vc 'cat /dev/null'", { cwd: root })] })],
     ["2b-i R1 #1 a pure move is exempt: evals whose code only moves, then pwd, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("eval 'cd ..'; builtin eval 'noglob cd ..'; pwd", { cwd: join(root, "a", "b", "c") })] })],
