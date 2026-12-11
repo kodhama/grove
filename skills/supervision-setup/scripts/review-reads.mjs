@@ -290,6 +290,10 @@ const QUIET = new Set(["2>/dev/null", "2>&1"]);
 const withoutQuiet = (words) => words.filter((word) => !QUIET.has(word));
 /** Commands that move the shell to their one operand. */
 const MOVES = new Set(["cd", "pushd", "chdir"]);
+/** Whether a word names a move, as a path to it does too. */
+const isMove = (word) => MOVES.has(basename(word));
+/** Whether a word names `eval`, as a path to it does too. */
+const isEval = (word) => basename(word) === "eval";
 /** The most bases a line's moves may hold before the gate stops resolving them and fails closed. */
 const MAX_BASES = 64;
 /** A `sed` script that only prints line ranges. */
@@ -335,8 +339,8 @@ function readsOnly([name, ...words], substituted = false) {
   return READ_ONLY.has(name) || (name === "sed" && sedPrints(rest));
 }
 
-/** A word's text after each `=` in it, as a `key=value`, `--option=value` or `NAME=value` word gives a path. */
-const afterEquals = (word) => [...word.matchAll(/=/g)].map(({ index }) => word.slice(index + 1));
+/** A word, and its text after each `=` in it, as a `key=value`, `--option=value` or `NAME=value` word gives a path. */
+const withValues = (word) => [word, ...[...word.matchAll(/=/g)].map(({ index }) => word.slice(index + 1))];
 
 /** A redirect word: `<`, `>`, `2>`, `&>`, `<<<` and the like, with its target attached or not. */
 const REDIRECT = /^(?:\d*|&)[<>]/;
@@ -402,11 +406,11 @@ function namesFile(path, cwd, file) {
 function shellBases(commands, cwd, file, loops = false) {
   const bases = [cwd];
   let reaches = false;
-  // A move's words, from a move at any suffix of a command's words, so `builtin cd` and `noglob cd` count.
-  const moves = commands.flatMap((words) => words.flatMap((word, i) => (MOVES.has(basename(word)) ? [words.slice(i + 1)] : [])));
+  const movesAt = commands.map((words) => words.flatMap((word, i) => (isMove(word) ? [words.slice(i + 1)] : [])));
+  const moves = movesAt.flat();
   // The commands that move, by a move in their words or in the code `eval` runs, which the gate cannot count.
-  const evalMoves = commands.map((words) => words.some((word, i) => basename(word) === "eval" && movesIn(words.slice(i + 1).join(" "))));
-  const movers = new Set(commands.flatMap((words, at) => (evalMoves[at] || words.some((word) => MOVES.has(basename(word))) ? [at] : [])));
+  const evalMoves = commands.map((words) => words.some((word, i) => isEval(word) && movesIn(words.slice(i + 1).join(" "))));
+  const movers = new Set(commands.flatMap((_, at) => (evalMoves[at] || movesAt[at].length > 0 ? [at] : [])));
   const looped = loops || commands.some((words) => words.some((word) => LOOPS.has(basename(word))));
   const uncounted = (looped && moves.length > 0) || evalMoves.some(Boolean);
   for (const words of moves) {
@@ -430,11 +434,11 @@ const LOOPS = new Set(["repeat", "foreach"]);
 
 /** Whether shell code moves the shell, or runs `eval` again, wherever in a command's words. */
 function movesIn(code) {
-  return shellCommands(code).commands.some((words) => words.some((word) => MOVES.has(basename(word)) || basename(word) === "eval"));
+  return shellCommands(code).commands.some((words) => words.some((word) => isMove(word) || isEval(word)));
 }
 
 /** Whether a word, or its text after a `=`, is a relative path: neither absolute nor an option. */
-const relativeWord = (word) => [word, ...afterEquals(word)].some((part) => part !== "" && !part.startsWith("-") && !isAbsolute(part));
+const relativeWord = (word) => withValues(word).some((part) => part !== "" && !part.startsWith("-") && !isAbsolute(part));
 
 /**
  * Commands that evaluate their words as arithmetic, where a value read at
@@ -501,10 +505,10 @@ function evaluatesArithmetic([name, ...words]) {
  * command that may evaluate arithmetic (`typeset`, `printf` and `print`
  * among them), wherever it sits, so a wrapper before it that keeps it as
  * its own word (`nohup`, `builtin`, `timeout 60`, `sudo noglob`) hides it
- * from neither `runsCode` nor `evaluatesArithmetic`. So does each word that
- * names a command in `CODE_RUNNERS`, as in `builtin eval`. It needs
- * no list of wrappers, and voids more than runs: `echo bash -c x` is read
- * as `bash -c x`.
+ * from neither `runsCode` nor `evaluatesArithmetic`. It needs no list of
+ * wrappers, and voids more than runs: `echo bash -c x` is read as
+ * `bash -c x`. A word that names a command in `CODE_RUNNERS` starts a run
+ * too, as in `builtin eval`.
  */
 function runsFrom(words) {
   return words.flatMap((word, i) => {
@@ -583,10 +587,13 @@ function codeOf(command, words) {
     return code;
   }
   if (command === "watch") return fromEachStart(words);
-  if (words.some((word) => TMUX_ELSEWHERE.has(word))) return null;
-  const at = words.findIndex((word) => TMUX_HERE.has(word));
-  if (at < 0) return [];
-  return words.some((word) => /^-[^-]*c/.test(word)) ? null : fromEachStart(words.slice(at + 1));
+  if (command === "tmux") {
+    if (words.some((word) => TMUX_ELSEWHERE.has(word))) return null;
+    const at = words.findIndex((word) => TMUX_HERE.has(word));
+    if (at < 0) return [];
+    return words.some((word) => /^-[^-]*c/.test(word)) ? null : fromEachStart(words.slice(at + 1));
+  }
+  return null;
 }
 
 /**
@@ -640,8 +647,8 @@ function lineWrites(line, cwd, file, depth) {
   return commands.some((words, at) => !readsOnly(words, substituted[at]) && (reaches || substituted[at] || takesHiddenText(words, heredoc)
     || (uncounted && !movers.has(at) && [...settings[at], ...words.slice(1)].some(relativeWord))
     || runsFrom(words).some((run) => runsCode(run, bases, file, depth) || evaluatesArithmetic(run))
-    || [...settings[at], ...words].some((word) => [word, ...afterEquals(word)].some((part) => EXPANDS.test(part))
-      || [word, ...word.split(/[<>|&]+/), ...afterEquals(word)].some(namesFromABase))));
+    || [...settings[at], ...words].some((word) => withValues(word).some((part) => EXPANDS.test(part))
+      || [...new Set([...withValues(word), ...word.split(/[<>|&]+/)])].some(namesFromABase))));
 }
 
 /**

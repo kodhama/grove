@@ -169,8 +169,6 @@ const heredocCommands = (body) => {
   };
   const first = read(true);
   if (!first.heredoc) return first;
-  // A `<<` in the body is text to the shell, so the body is read again whole,
-  // and a `$(` the nested reading dropped, as behind a quoted `<<'Y'`, is found.
   const whole = read(false);
   return {
     commands: [...first.commands, ...whole.commands], held: [...first.held, ...whole.held], lost: first.lost || whole.lost,
@@ -297,11 +295,12 @@ function readHeredocs(line) {
       const runs = exact >= 0 && !escaped && !quoted;
       if (runs) bodies.push(lines.slice(next, end).join("\n"));
       // An escaped `\<<` starts no heredoc: its lines stay commands, and its body is read as one too.
-      const plain = /(?:^|[^\\])(?:\\\\)*\\$/.test(text.slice(0, operator.index));
-      marks.push(plain ? { at: operator.index + taken.length, length: 0, mark: runs ? HEREDOC_MARK : "" }
-        : { at: operator.index, length: taken.length, mark: runs ? HEREDOC_MARK : "" });
+      const operatorEscaped = /(?:^|[^\\])(?:\\\\)*\\$/.test(text.slice(0, operator.index));
+      marks.push({
+        at: operator.index + (operatorEscaped ? taken.length : 0), length: operatorEscaped ? 0 : taken.length, mark: runs ? HEREDOC_MARK : "",
+      });
       fed = true;
-      if (!plain) next = exact < 0 ? lines.length : end + 1;
+      if (!operatorEscaped) next = exact < 0 ? lines.length : end + 1;
     }
     for (const { at, length, mark } of marks.reverse()) text = text.slice(0, at) + mark + text.slice(at + length);
     kept.push(text);
