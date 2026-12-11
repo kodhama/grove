@@ -289,7 +289,7 @@ const QUIET = new Set(["2>/dev/null", "2>&1"]);
 /** A command's words with its `QUIET` redirects left out. */
 const withoutQuiet = (words) => words.filter((word) => !QUIET.has(word));
 /** Commands that move the shell to their one operand. */
-const MOVES = new Set(["cd", "pushd"]);
+const MOVES = new Set(["cd", "pushd", "chdir"]);
 /** The most bases a line's moves may hold before the gate stops resolving them and fails closed. */
 const MAX_BASES = 64;
 /** A `sed` script that only prints line ranges. */
@@ -392,8 +392,9 @@ function namesFile(path, cwd, file) {
 function shellBases(commands, cwd, file) {
   const bases = [cwd];
   let reaches = false;
-  for (const [name, ...words] of commands) {
-    if (!MOVES.has(name)) continue;
+  // A move's words, from a move at any suffix of a command's words, so `builtin cd` and `noglob cd` count.
+  const moves = commands.flatMap((words) => words.flatMap((word, i) => (MOVES.has(basename(word)) ? [words.slice(i + 1)] : [])));
+  for (const words of moves) {
     const operands = withoutQuiet(words);
     const [dir] = operands;
     const from = operands.length !== 1 || EXPANDS.test(dir) || /^[-+]/.test(dir) ? []
