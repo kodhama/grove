@@ -321,6 +321,8 @@ function scan(line, heredoc = false, nested = true) {
   let lost = false;
   let unsure = unsureHeredoc;
   let evaluates = false;
+  // Whether a loop starts where a command can: `for`, `select`, `while` or `until`.
+  let loops = false;
   // A frame is the line itself, a `$(` or backtick (`at` its command's
   // index), or arithmetic (`at` null: its text belongs to no command).
   // `parens` holds each open `(`: a subshell's or a word's, such as an
@@ -420,6 +422,7 @@ function scan(line, heredoc = false, nested = true) {
     }
     if (!frame.command) return 0;
     const prefix = COMMAND_PREFIXES.find((word) => wordAt(i, word)) ?? matchAt(TIME, i);
+    loops ||= prefix === "while" || prefix === "until";
     if (prefix) return prefix.length;
     const end = COMPOUND_ENDS.find((word) => wordAt(i, word)) ?? (atDepth && openCase.state === "body" && wordAt(i, "esac") ? "esac" : "");
     if (end) {
@@ -441,6 +444,7 @@ function scan(line, heredoc = false, nested = true) {
     }
     const loop = ["for", "select"].find((word) => wordAt(i, word));
     if (loop) {
+      loops = true;
       ended(frame);
       frame.arithmetic = true;
       return loop.length;
@@ -596,7 +600,7 @@ function scan(line, heredoc = false, nested = true) {
       wordStart = /\s/.test(char);
     }
   }
-  return { found, held, closed: frames.length === 1 && quote === (heredoc ? '"' : "") && frames[0].braces === 0, lost, heredoc: fed, unsure, evaluates };
+  return { found, held, closed: frames.length === 1 && quote === (heredoc ? '"' : "") && frames[0].braces === 0, lost, heredoc: fed, unsure, evaluates, loops };
 }
 
 /**
@@ -672,7 +676,7 @@ export function shellCommands(line) {
     }
     return [{ words: [name, ...rest], settings }, ...(run < rest.length ? command(rest.slice(run)) : [])];
   };
-  const { found, held, closed, lost, heredoc, unsure, evaluates } = commandTexts(line);
+  const { found, held, closed, lost, heredoc, unsure, evaluates, loops } = commandTexts(line);
   const read = found.flatMap((part, at) => {
     const named = command(shellWords(part).filter(Boolean)).filter(({ words }) => words.length > 0);
     // A part with no command left but a substitution runs its output as one (`$(cat f)`): keep it, empty and flagged.
@@ -683,7 +687,7 @@ export function shellCommands(line) {
   const empty = commands.length === 0 && !/^(?:[ \t]*(?:#.*)?(?:\n|$))*$/.test(line);
   return {
     commands, substituted: read.map(({ substituted }) => substituted), settings: read.map(({ settings }) => settings),
-    closed: closed && !lost && !unsure && !evaluates && !evaluatedSetting && !empty, heredoc,
+    closed: closed && !lost && !unsure && !evaluates && !evaluatedSetting && !empty, heredoc, loops,
   };
 }
 

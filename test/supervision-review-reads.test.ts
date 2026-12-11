@@ -1479,6 +1479,13 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["2b-i #6 --option=value: curl --output= names the file", ({ file }) => ({ before: [codexCommand(`curl --output=${file} https://example.invalid/x`)] })],
     ["2b-i #6 a leading setting names the file, for python3 -c", ({ file }) => ({ before: [codexCommand(`F=${file} python3 -c "import os; open(os.getenv('F'),'w')"`)] })],
     ["2b-i #6 a setting env gives names the file, for python3 -c", ({ file }) => ({ before: [codexCommand(`env F=${file} python3 -c "import os; open(os.getenv('F'),'w')"`)] })],
+    ["2b-i #7 uncounted moves: a for loop's cd .., then a relative write, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("for i in 1 2 3; do cd ..; done; rm -rf skills", { cwd: join(root, "a", "b", "c") })] })],
+    ["2b-i #7 uncounted moves: a while loop's cd .., then a relative write, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("while true; do cd ..; done; rm -rf skills", { cwd: join(root, "a", "b", "c") })] })],
+    ["2b-i #7 uncounted moves: an until loop's builtin cd .., then a relative write, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("until false; do builtin cd ..; done; rm -rf skills", { cwd: join(root, "a", "b", "c") })] })],
+    ["2b-i #7 uncounted moves: a select loop's cd .., then a relative write, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("select d in a; do cd ..; done; rm -rf skills", { cwd: join(root, "a", "b", "c") })] })],
+    ["2b-i #7 uncounted moves: zsh's foreach with a cd .., then a relative write, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("foreach i (1 2 3) cd ..; end; rm -rf skills", { cwd: join(root, "a", "b", "c") })] })],
+    ["2b-i #7 uncounted moves: a relative write in the loop body before its cd .., run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("for i in 1 2 3 4; do rm -rf skills; cd ..; done", { cwd: join(root, "a", "b", "c") })] })],
+    ["2b-i #7 uncounted moves: eval's cd .., then a relative write, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("eval 'cd ..'; eval 'cd ..'; eval 'cd ..'; rm -rf skills", { cwd: join(root, "a", "b", "c") })] })],
   ])("void: %s", (_what, make) => {
     expect(written(make)).toBe(true);
   });
@@ -1511,6 +1518,8 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["2b-i #4 watch: code that only reads, run in its root", ({ root }) => ({ before: [codexCommand("watch -n 5 'cat /dev/null'", { cwd: root })] })],
     ["2b-i #4 tmux new-session: code that only reads, run in its root", ({ root }) => ({ before: [codexCommand("tmux new-session -d 'cat /dev/null'", { cwd: root })] })],
     ["2b-i #6 key=value: dd of= names an unrelated file", () => ({ before: [codexCommand("dd if=/dev/zero of=/Users/maintainer/x count=1")] })],
+    ["2b-i #7 uncounted moves: a for loop's cd .. with no write after it, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("for i in 1 2 3; do cd ..; done; pwd", { cwd: join(root, "a", "b", "c") })] })],
+    ["2b-i #7 uncounted moves: a for loop's cd .., then a write to an absolute path elsewhere, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("for i in 1 2 3; do cd ..; done; touch /Users/maintainer/x", { cwd: join(root, "a", "b", "c") })] })],
   ])("not void: %s", (_what, make) => {
     expect(written(make)).toBe(false);
   });
