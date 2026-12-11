@@ -1470,6 +1470,8 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["2b-i #4 over-void, accepted: tmux new-session -c moves its command's folder", () => ({ before: [codexCommand("tmux new-session -d -c /tmp 'cat /dev/null'", { cwd: "/tmp" })] })],
     ["2b-i #4 over-void, accepted: tmux new-window runs in the session's folder", () => ({ before: [codexCommand("tmux new-window 'cat /dev/null'", { cwd: "/tmp" })] })],
     ["2b-i #4 a missing value: env -S with nothing after it", () => ({ before: [codexCommand("env -S", { cwd: "/tmp" })] })],
+    ["2b-i R1 #2 env -S escapes: a \\_ env splits on, naming the file relatively, run in its root", ({ root }) => ({ before: [codexCommand("env -S 'rm\\_skills/ce-code-review/SKILL.md'", { cwd: root })] })],
+    ["2b-i R1 #2 env -S escapes: a \\t in --split-string=, run in its root", ({ root }) => ({ before: [codexCommand("env --split-string='rm\\t-rf\\tskills'", { cwd: root })] })],
     ["2b-i #5 moves: chdir away from the cwd, then a ../ path to a folder above the skill", ({ root }) => ({ before: [codexCommand(`chdir ${root}/work/sub && rm -rf ../../skills`, { cwd: join(root, "work") })] })],
     ["2b-i #5 moves: builtin cd away from the cwd, then a ../ path to a folder above the skill", ({ root }) => ({ before: [codexCommand(`builtin cd ${root}/work/sub && rm -rf ../../skills`, { cwd: join(root, "work") })] })],
     ["2b-i #5 moves: noglob cd away from the cwd, then a ../ path to a folder above the skill", ({ root }) => ({ before: [codexCommand(`noglob cd ${root}/work/sub && rm -rf ../../skills`, { cwd: join(root, "work") })] })],

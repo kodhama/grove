@@ -569,16 +569,26 @@ function optionValues(words, short, longs) {
   return values;
 }
 
+/**
+ * The code `env` runs for a `-S` string and the words after it, joined.
+ * Null when the string holds a backslash or a `$`: env splits it by its own
+ * escapes (`\_`, `\t`, `\c`, `${VAR}` and others), which the gate does
+ * not apply.
+ */
+const splitCode = (value, after) => (/[\\$]/.test(value) ? null : [[value, ...after].join(" ")]);
+
 /** Each run of a command's words from a word that is no option, joined by spaces: one is the command, wherever options end. */
 const fromEachStart = (words) => words.flatMap((word, i) => (word.startsWith("-") ? [] : [words.slice(i).join(" ")]));
 
 /**
  * The shell code a command in `CODE_RUNNERS` runs: `eval`'s words joined by
- * spaces; `env`'s `-S` or `--split-string` string with its words after it;
+ * spaces; `env`'s `-S` or `--split-string` string with its words after it
+ * (`splitCode`);
  * the `-c` or `--command` code of `su` (or `--session-command`) and `flock`;
  * `watch`'s words, and the words after tmux's `new-session`, each tried from
  * every word that is no option. Null when the gate cannot tell what code it
- * runs, or from where: a value missing, `su` with no code (it runs a shell
+ * runs, or from where: a value missing, an `env` string with an escape,
+ * `su` with no code (it runs a shell
  * on its input) or as a login (`-`, `-l`, `--login`: from the user's home),
  * `env -C` or `--chdir`, tmux's `-c`, and the tmux commands that run from a
  * session's or a pane's folder (`new-window`, `split-window`,
@@ -592,7 +602,7 @@ function codeOf(command, words) {
       if (word === "--chdir" || word.startsWith("--chdir=")) return null;
       if (word === "--split-string" || word.startsWith("--split-string=")) {
         const value = word.includes("=") ? word.slice(word.indexOf("=") + 1) : words[++i];
-        return value === undefined ? null : [[value, ...words.slice(i + 1)].join(" ")];
+        return value === undefined ? null : splitCode(value, words.slice(i + 1));
       }
       if (word === "--unset" || word === "--argv0") i += 1;
       if (word.startsWith("--")) continue;
@@ -601,7 +611,7 @@ function codeOf(command, words) {
       if (word[at] === "C") return null;
       const value = word.slice(at + 1) || words[++i];
       if (value === undefined) return null;
-      if (word[at] === "S") return [[value, ...words.slice(i + 1)].join(" ")];
+      if (word[at] === "S") return splitCode(value, words.slice(i + 1));
     }
     return [];
   }
