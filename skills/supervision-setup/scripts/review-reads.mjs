@@ -482,8 +482,20 @@ function runsFrom(words) {
   return words.flatMap((word, i) => {
     const command = basename(word);
     return SHELLS.has(command) || INTERPRETERS.has(command) || ARITHMETIC.has(command) || TYPESETS.has(command)
-      || FORMATTERS.has(command) ? [words.slice(i)] : [];
+      || FORMATTERS.has(command) || CODE_RUNNERS.has(command) ? [words.slice(i)] : [];
   });
+}
+
+/** Commands that run a string of their words as shell code, read as a shell's `-c` code is. */
+const CODE_RUNNERS = new Set(["eval"]);
+
+/**
+ * The shell code a command in `CODE_RUNNERS` runs: `eval`'s words joined by
+ * spaces. Null when the gate cannot tell what code it runs, or where.
+ */
+function codeOf(command, words) {
+  if (command === "eval") return [words.join(" ")];
+  return [];
 }
 
 /**
@@ -495,6 +507,10 @@ function runsFrom(words) {
  */
 function runsCode([name, ...words], bases, file, depth) {
   const command = basename(name);
+  if (CODE_RUNNERS.has(command)) {
+    const code = codeOf(command, words);
+    return code === null || code.some((line) => bases.some((base) => lineWrites(line, base, file, depth + 1)));
+  }
   if (!INTERPRETERS.has(command)) return false;
   const folder = file === null ? null : dirname(file);
   const parts = folder === null ? ["SKILL.md"] : [folder, basename(folder), "SKILL.md"];

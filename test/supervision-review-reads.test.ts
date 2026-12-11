@@ -1450,6 +1450,9 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["2b-i #2 >( ): diff given a >( ) whose sed writes the file, run from /tmp", ({ file }) => ({ before: [codexCommand(`diff /tmp/x >(sed -n 'w ${file}')`, { cwd: "/tmp" })] })],
     ["2b-i #2 <( ): sed -n -f given its script from a <( ), run from /tmp", () => ({ before: [codexCommand("sed -n -f <(cat /tmp/s) x", { cwd: "/tmp" })] })],
     ["2b-i #2 <( ) (a pin, its relative words resolve under the folder): sed -n -f <(echo 'w SKILL.md') x, run in the skill's folder", ({ dir }) => ({ before: [codexCommand("sed -n -f <(echo 'w SKILL.md') x", { cwd: dir })] })],
+    ["2b-i #3 eval: its quoted code is read again, a write to the file, run from /tmp", ({ file }) => ({ before: [codexCommand(`eval 'echo x > ${file}'`, { cwd: "/tmp" })] })],
+    ["2b-i #3 eval at a suffix: builtin eval, a write to the file, run from /tmp", ({ file }) => ({ before: [codexCommand(`builtin eval 'echo x > ${file}'`, { cwd: "/tmp" })] })],
+    ["2b-i #3 eval (a pin, its own word resolves under the folder): eval 'cat SKILL.md', run in the skill's folder", ({ dir }) => ({ before: [codexCommand("eval 'cat SKILL.md'", { cwd: dir })] })],
   ])("void: %s", (_what, make) => {
     expect(written(make)).toBe(true);
   });
@@ -1475,6 +1478,7 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["E4: ls with 2>/dev/null", ({ dir }) => ({ before: [codexCommand(`ls ${dir} 2>/dev/null`)] })],
     ["E4: cat with 2>&1, piped to head", ({ file }) => ({ before: [codexCommand(`cat ${file} 2>&1 | head`)] })],
     ["E6: a quoted () is text", ({ file }) => ({ before: [codexCommand(`grep 'f()' ${file}`)] })],
+    ["2b-i #3 eval: code that only reads, run from /tmp", () => ({ before: [codexCommand("eval 'cat SKILL.md'", { cwd: "/tmp" })] })],
   ])("not void: %s", (_what, make) => {
     expect(written(make)).toBe(false);
   });
