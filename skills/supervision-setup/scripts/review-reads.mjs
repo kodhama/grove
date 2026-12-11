@@ -487,15 +487,78 @@ function runsFrom(words) {
 }
 
 /** Commands that run a string of their words as shell code, read as a shell's `-c` code is. */
-const CODE_RUNNERS = new Set(["eval"]);
+const CODE_RUNNERS = new Set(["eval", "env", "su", "flock", "watch", "tmux"]);
+/** The tmux commands whose command runs from the folder the tmux client runs in. */
+const TMUX_HERE = new Set(["new-session", "new"]);
+/** The tmux commands whose command runs from a session's or a pane's folder, which the gate cannot tell. */
+const TMUX_ELSEWHERE = new Set(["new-window", "neww", "split-window", "splitw", "respawn-pane", "respawnp", "respawn-window", "respawnw"]);
+
+/**
+ * The values given to an option: the letter `short` in a group of short
+ * options, its value the rest of the word or the next word, or a long option
+ * in `longs`, its value after `=` or the next word. Null when one has none.
+ */
+function optionValues(words, short, longs) {
+  const values = [];
+  for (let i = 0; i < words.length; i += 1) {
+    const word = words[i];
+    const long = longs.find((name) => word === name || word.startsWith(`${name}=`));
+    const at = !long && /^-[^-]/.test(word) ? word.indexOf(short) : -1;
+    if (!long && at < 0) continue;
+    const value = long ? (word === long ? words[++i] : word.slice(long.length + 1)) : word.slice(at + 1) || words[++i];
+    if (value === undefined) return null;
+    values.push(value);
+  }
+  return values;
+}
+
+/** Each run of a command's words from a word that is no option, joined by spaces: one is the command, wherever options end. */
+const fromEachStart = (words) => words.flatMap((word, i) => (word.startsWith("-") ? [] : [words.slice(i).join(" ")]));
 
 /**
  * The shell code a command in `CODE_RUNNERS` runs: `eval`'s words joined by
- * spaces. Null when the gate cannot tell what code it runs, or where.
+ * spaces; `env`'s `-S` or `--split-string` string with its words after it;
+ * the `-c` or `--command` code of `su` (or `--session-command`) and `flock`;
+ * `watch`'s words, and the words after tmux's `new-session`, each tried from
+ * every word that is no option. Null when the gate cannot tell what code it
+ * runs, or from where: a value missing, `su` with no code (it runs a shell
+ * on its input) or as a login (`-`, `-l`, `--login`: from the user's home),
+ * `env -C` or `--chdir`, tmux's `-c`, and the tmux commands that run from a
+ * session's or a pane's folder (`new-window`, `split-window`,
+ * `respawn-pane`, `respawn-window`).
  */
 function codeOf(command, words) {
   if (command === "eval") return [words.join(" ")];
-  return [];
+  if (command === "env") {
+    for (let i = 0; i < words.length && words[i].startsWith("-") && words[i] !== "--"; i += 1) {
+      const word = words[i];
+      if (word === "--chdir" || word.startsWith("--chdir=")) return null;
+      if (word === "--split-string" || word.startsWith("--split-string=")) {
+        const value = word.includes("=") ? word.slice(word.indexOf("=") + 1) : words[++i];
+        return value === undefined ? null : [[value, ...words.slice(i + 1)].join(" ")];
+      }
+      if (word === "--unset" || word === "--argv0") i += 1;
+      if (word.startsWith("--")) continue;
+      const at = word.search(/[uaCPS]/);
+      if (at < 0) continue;
+      if (word[at] === "C") return null;
+      const value = word.slice(at + 1) || words[++i];
+      if (value === undefined) return null;
+      if (word[at] === "S") return [[value, ...words.slice(i + 1)].join(" ")];
+    }
+    return [];
+  }
+  if (command === "su" || command === "flock") {
+    const longs = command === "su" ? ["--command", "--session-command"] : ["--command"];
+    const code = optionValues(words, "c", longs);
+    if (command === "su" && (code?.length === 0 || words.some((word) => word === "-" || word === "--login" || /^-[^-]*l/.test(word)))) return null;
+    return code;
+  }
+  if (command === "watch") return fromEachStart(words);
+  if (words.some((word) => TMUX_ELSEWHERE.has(word))) return null;
+  const at = words.findIndex((word) => TMUX_HERE.has(word));
+  if (at < 0) return [];
+  return words.some((word) => /^-[^-]*c/.test(word)) ? null : fromEachStart(words.slice(at + 1));
 }
 
 /**

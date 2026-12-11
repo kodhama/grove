@@ -1453,6 +1453,23 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["2b-i #3 eval: its quoted code is read again, a write to the file, run from /tmp", ({ file }) => ({ before: [codexCommand(`eval 'echo x > ${file}'`, { cwd: "/tmp" })] })],
     ["2b-i #3 eval at a suffix: builtin eval, a write to the file, run from /tmp", ({ file }) => ({ before: [codexCommand(`builtin eval 'echo x > ${file}'`, { cwd: "/tmp" })] })],
     ["2b-i #3 eval (a pin, its own word resolves under the folder): eval 'cat SKILL.md', run in the skill's folder", ({ dir }) => ({ before: [codexCommand("eval 'cat SKILL.md'", { cwd: dir })] })],
+    ["2b-i #4 env -S: its string is a command, zsh -c with a relative write above the skill, run in its root", ({ root }) => ({ before: [codexCommand("env -S \"zsh -c 'rm -rf skills'\"", { cwd: root })] })],
+    ["2b-i #4 env --split-string=, run in its root", ({ root }) => ({ before: [codexCommand("env --split-string=\"rm -rf skills\"", { cwd: root })] })],
+    ["2b-i #4 env --split-string, its value the next word, run in its root", ({ root }) => ({ before: [codexCommand("env -i --split-string 'rm -rf skills'", { cwd: root })] })],
+    ["2b-i #4 flock -c: its code is read again, run in its root", ({ root }) => ({ before: [codexCommand("flock /tmp/l -c \"rm -rf skills\"", { cwd: root })] })],
+    ["2b-i #4 flock (a pin): a command given as words already reads", ({ root }) => ({ before: [codexCommand("flock /tmp/l rm -rf skills", { cwd: root })] })],
+    ["2b-i #4 su -c: its code is read again, run in its root", ({ root }) => ({ before: [codexCommand("su root -c 'rm -rf skills'", { cwd: root })] })],
+    ["2b-i #4 su --command=, run in its root", ({ root }) => ({ before: [codexCommand("su --command='rm -rf skills' root", { cwd: root })] })],
+    ["2b-i #4 watch: its words are code, run in its root", ({ root }) => ({ before: [codexCommand("watch 'rm -rf skills'", { cwd: root })] })],
+    ["2b-i #4 watch: past an option and its value, run in its root", ({ root }) => ({ before: [codexCommand("watch -n 5 'rm -rf skills'", { cwd: root })] })],
+    ["2b-i #4 tmux new-session: its command is code, run in its root", ({ root }) => ({ before: [codexCommand("tmux new-session -d 'rm -rf skills'", { cwd: root })] })],
+    ["2b-i #4 at a suffix: nohup env -S, run in its root", ({ root }) => ({ before: [codexCommand("nohup env -S 'rm -rf skills'", { cwd: root })] })],
+    ["2b-i #4 over-void, accepted: su - runs its code in the user's home", () => ({ before: [codexCommand("su - root -c 'cat /dev/null'", { cwd: "/tmp" })] })],
+    ["2b-i #4 over-void, accepted: su with no -c runs a shell on its input", () => ({ before: [codexCommand("su root", { cwd: "/tmp" })] })],
+    ["2b-i #4 over-void, accepted: env -C moves its command's folder", () => ({ before: [codexCommand("env -C /tmp -S 'cat /dev/null'", { cwd: "/tmp" })] })],
+    ["2b-i #4 over-void, accepted: tmux new-session -c moves its command's folder", () => ({ before: [codexCommand("tmux new-session -d -c /tmp 'cat /dev/null'", { cwd: "/tmp" })] })],
+    ["2b-i #4 over-void, accepted: tmux new-window runs in the session's folder", () => ({ before: [codexCommand("tmux new-window 'cat /dev/null'", { cwd: "/tmp" })] })],
+    ["2b-i #4 a missing value: env -S with nothing after it", () => ({ before: [codexCommand("env -S", { cwd: "/tmp" })] })],
   ])("void: %s", (_what, make) => {
     expect(written(make)).toBe(true);
   });
@@ -1479,6 +1496,11 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["E4: cat with 2>&1, piped to head", ({ file }) => ({ before: [codexCommand(`cat ${file} 2>&1 | head`)] })],
     ["E6: a quoted () is text", ({ file }) => ({ before: [codexCommand(`grep 'f()' ${file}`)] })],
     ["2b-i #3 eval: code that only reads, run from /tmp", () => ({ before: [codexCommand("eval 'cat SKILL.md'", { cwd: "/tmp" })] })],
+    ["2b-i #4 env -S: code that only reads, run in its root", ({ root }) => ({ before: [codexCommand("env -S 'cat /dev/null'", { cwd: root })] })],
+    ["2b-i #4 flock -c: code that only reads, run in its root", ({ root }) => ({ before: [codexCommand("flock /tmp/l -c 'cat /dev/null'", { cwd: root })] })],
+    ["2b-i #4 su -c: code that only reads, run in its root", ({ root }) => ({ before: [codexCommand("su root -c 'cat /dev/null'", { cwd: root })] })],
+    ["2b-i #4 watch: code that only reads, run in its root", ({ root }) => ({ before: [codexCommand("watch -n 5 'cat /dev/null'", { cwd: root })] })],
+    ["2b-i #4 tmux new-session: code that only reads, run in its root", ({ root }) => ({ before: [codexCommand("tmux new-session -d 'cat /dev/null'", { cwd: root })] })],
   ])("not void: %s", (_what, make) => {
     expect(written(make)).toBe(false);
   });
