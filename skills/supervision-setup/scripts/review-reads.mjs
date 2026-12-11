@@ -559,11 +559,38 @@ const TMUX_ELSEWHERE = new Set(["new-window", "neww", "split-window", "splitw", 
  * letters whose value is code; `permutes`, whether its options may follow
  * other words (GNU getopt's default), where else they end at the first word
  * that is no option, or at `--`; `dash`, whether a lone `-` is an option.
- * `codeAnywhere` marks a runner once read by finding its code letter
- * anywhere in a group: a group whose value holds a code letter voids, so a
- * line that reading voided still voids.
+ * GNU env and BSD env, util-linux su and flock, procps watch, and tmux.
  */
 const RUNNER_OPTIONS = {
+  env: {
+    flags: "i0v", values: "uaCPS", code: "S", dash: true,
+    longs: {
+      "ignore-environment": "i", null: "0", unset: "u", chdir: "C", "split-string": "S", argv0: "a", debug: "v",
+      "block-signal": "optional", "default-signal": "optional", "ignore-signal": "optional",
+      "list-signal-handling": false, help: false, version: false,
+    },
+  },
+  su: {
+    flags: "flmpPhV", values: "cgGsw", code: "c", permutes: true,
+    longs: {
+      command: "c", "session-command": "c", fast: "f", group: "g", "supp-group": "G", login: "l",
+      "preserve-environment": "m", pty: "P", shell: "s", "whitelist-environment": "w", help: "h", version: "V",
+    },
+  },
+  flock: {
+    flags: "sexnoFuhV", values: "wEc", code: "c",
+    longs: {
+      shared: "s", exclusive: "x", unlock: "u", nonblock: "n", nonblocking: "n", nb: "n", timeout: "w", wait: "w",
+      "conflict-exit-code": "E", close: "o", "no-fork": "F", verbose: false, help: "h", version: "V", command: "c",
+    },
+  },
+  watch: {
+    flags: "bcCdeghprtwvx", values: "nq", code: "",
+    longs: {
+      beep: "b", color: "c", "no-color": "C", differences: "optional", errexit: "e", chgexit: "g", equexit: "q",
+      interval: "n", precise: "p", "no-rerun": "r", "no-title": "t", "no-wrap": "w", exec: "x", help: "h", version: "v",
+    },
+  },
   tmux: { flags: "2CDhlNuVv", values: "cfLST", longs: {}, code: "c" },
 };
 
@@ -576,10 +603,9 @@ const RUNNER_OPTIONS = {
  * runner's, but starts the name of a long option that carries code, is that
  * option, as getopt takes an unambiguous prefix. Null where the gate cannot
  * read them with certainty: a letter or a long name the grammar does not
- * hold, a value missing or given to an option that takes none, or, for a
- * `codeAnywhere` runner, a group's value holding a code letter.
+ * hold, or a value missing or given to an option that takes none.
  */
-function runnerOptions({ flags, values, longs, code, permutes = false, dash = false, codeAnywhere = false }, words) {
+function runnerOptions({ flags, values, longs, code, permutes = false, dash = false }, words) {
   const options = [];
   const codeLongs = Object.keys(longs).filter((name) => code.includes(longs[name]));
   for (let i = 0; i < words.length; i += 1) {
@@ -613,9 +639,7 @@ function runnerOptions({ flags, values, longs, code, permutes = false, dash = fa
         continue;
       }
       if (!values.includes(letter)) return null;
-      const attached = word.slice(k + 1);
-      if (codeAnywhere && !code.includes(letter) && [...code].some((codeLetter) => attached.includes(codeLetter))) return null;
-      const value = attached || words[++i];
+      const value = word.slice(k + 1) || words[++i];
       if (value === undefined) return null;
       options.push({ name: letter, value, at: i });
       break;
@@ -655,54 +679,44 @@ const splitCode = (value, after) => (/[\\$]/.test(value) ? null : [[value, ...af
 const fromEachStart = (words) => words.flatMap((word, i) => (word.startsWith("-") ? [] : [words.slice(i).join(" ")]));
 
 /**
- * The shell code a command in `CODE_RUNNERS` runs: `eval`'s words joined by
- * spaces; `env`'s `-S` or `--split-string` string with its words after it
- * (`splitCode`);
- * the `-c` or `--command` code of `su` (or `--session-command`) and `flock`;
- * `watch`'s words, and the words after tmux's `new-session`, each tried from
- * every word that is no option; tmux's own `-c` code, read by its option
- * grammar (`runnerOptions`). Null when the gate cannot tell what code it
- * runs, or from where: a value missing, an `env` string with an escape,
- * `su` with no code (it runs a shell on its input) or as a login (`-`,
- * `-l`, `--login`: from the user's home), `env -C` or `--chdir`, a `-c`
- * with tmux's `new-session`, tmux options it cannot read, and the tmux
+ * The shell code a command in `CODE_RUNNERS` runs, its options read by the
+ * runner's grammar (`runnerOptions`): `eval`'s words joined by spaces;
+ * each `env` `-S` or `--split-string` string with its words after it
+ * (`splitCode`); every `-c` or `--command` code of `su` (or
+ * `--session-command`) and `flock`, with the older reading, a `c` anywhere
+ * in a group, beside it; `watch`'s words, and the words after tmux's
+ * `new-session`, each tried from every word that is no option; and tmux's
+ * own `-c` code. Null when the gate cannot tell what code it runs, or from
+ * where: options the grammar cannot read with certainty, a value missing, an
+ * `env` string with an escape, `su` with no code (it runs a shell on its
+ * input) or as a login (`-`, `-l`, `--login`: from the user's home),
+ * `env -C` or `--chdir`, a `-c` with tmux's `new-session`, and the tmux
  * commands that run from a session's or a pane's folder (`new-window`,
  * `split-window`, `respawn-pane`, `respawn-window`).
  */
 function codeOf(command, words) {
   if (command === "eval") return [words.join(" ")];
+  const own = runnerOptions(RUNNER_OPTIONS[command], words);
+  if (own === null) return null;
+  const codes = own.options.filter(({ name }) => RUNNER_OPTIONS[command].code.includes(name));
   if (command === "env") {
-    for (let i = 0; i < words.length && words[i].startsWith("-") && words[i] !== "--"; i += 1) {
-      const word = words[i];
-      if (word === "--chdir" || word.startsWith("--chdir=")) return null;
-      if (word === "--split-string" || word.startsWith("--split-string=")) {
-        const value = word.includes("=") ? word.slice(word.indexOf("=") + 1) : words[++i];
-        return value === undefined ? null : splitCode(value, words.slice(i + 1));
-      }
-      if (word === "--unset" || word === "--argv0") i += 1;
-      if (word.startsWith("--")) continue;
-      const at = word.search(/[uaCPS]/);
-      if (at < 0) continue;
-      if (word[at] === "C") return null;
-      const value = word.slice(at + 1) || words[++i];
-      if (value === undefined) return null;
-      if (word[at] === "S") return splitCode(value, words.slice(i + 1));
-    }
-    return [];
+    if (own.options.some(({ name }) => name === "C")) return null;
+    const split = codes.map(({ value, at }) => splitCode(value, words.slice(at + 1)));
+    return split.includes(null) ? null : split.flat();
   }
   if (command === "su" || command === "flock") {
-    const longs = command === "su" ? ["--command", "--session-command"] : ["--command"];
-    const code = optionValues(words, "c", longs);
-    if (command === "su" && (code?.length === 0 || words.some((word) => word === "-" || word === "--login" || /^-[^-]*l/.test(word)))) return null;
+    // The older reading, a code letter anywhere in a group and any word on, read beside the grammar's, so no line it voided keeps the read.
+    const anywhere = optionValues(words, "c", command === "su" ? ["--command", "--session-command"] : ["--command"]);
+    if (anywhere === null) return null;
+    const code = [...codes.map(({ value }) => value), ...anywhere];
+    if (command === "su" && (code.length === 0 || words.some((word) => word === "-" || word === "--login" || /^-[^-]*l/.test(word)))) return null;
     return code;
   }
   if (command === "watch") return fromEachStart(words);
   if (command === "tmux") {
-    const own = runnerOptions(RUNNER_OPTIONS.tmux, words);
-    if (own === null || words.some((word) => TMUX_ELSEWHERE.has(word))) return null;
-    const codes = own.options.flatMap(({ name, value }) => (name === "c" ? [value] : []));
+    if (words.some((word) => TMUX_ELSEWHERE.has(word))) return null;
     const at = words.findIndex((word) => TMUX_HERE.has(word));
-    if (at < 0) return codes;
+    if (at < 0) return codes.map(({ value }) => value);
     return words.some((word) => /^-[^-]*c/.test(word)) ? null : fromEachStart(words.slice(at + 1));
   }
   return null;

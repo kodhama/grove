@@ -1475,6 +1475,26 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["2b-i R1 #3 tmux's own -c: its code is read again, run in its root", ({ root }) => ({ before: [codexCommand("tmux -c 'rm -rf skills'", { cwd: root })] })],
     ["2b-i R1 #3 tmux's own -c, the last letter of a group, run in its root", ({ root }) => ({ before: [codexCommand("tmux -vc 'rm -rf skills'", { cwd: root })] })],
     ["2b-i R1 #3 tmux's own -c after a value option, run in its root", ({ root }) => ({ before: [codexCommand("tmux -L work -c 'rm -rf skills'", { cwd: root })] })],
+    ...([
+      ["env --split, a prefix of --split-string", "env --split 'rm -rf skills'"],
+      ["env --sp=, a prefix of --split-string", "env --sp='rm -rf skills'"],
+      ["env reads every -S string, not only the first", "env -S 'cat /dev/null' -S 'rm -rf skills'"],
+      ["flock --comm, a prefix of --command", "flock --comm 'rm -rf skills' /tmp/l"],
+      ["su reads every code option: -c, then --comm, a prefix of --command", "su -c true --comm 'rm -rf skills'"],
+      ["su decodes a group whose value letter is not c: -wabc, then -c", "su -wabc -c 'rm -rf skills' root"],
+    ] as [string, string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
+      [`2b-i R1 #4 option spelling: ${what}, run in its root`, ({ root }) => ({ before: [codexCommand(line, { cwd: root })] })]),
+    ...([
+      ["an env long option it does not know", "env --frobnicate 'cat /dev/null'"],
+      ["an env short letter it does not know", "env -x cat /dev/null"],
+      ["a su long option it does not know", "su --frobnicate -c 'cat /dev/null' root"],
+      ["a su short letter it does not know", "su -x -c 'cat /dev/null' root"],
+      ["a flock long option it does not know", "flock --frobnicate /tmp/l -c 'cat /dev/null'"],
+      ["a watch long option it does not know", "watch --frobnicate 'cat /dev/null'"],
+      ["a watch short letter it does not know", "watch -Z 'cat /dev/null'"],
+      ["a tmux short letter it does not know", "tmux -Z new-session -d 'cat /dev/null'"],
+    ] as [string, string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
+      [`2b-i R1 #4 over-void, accepted: ${what} voids, run from /tmp`, () => ({ before: [codexCommand(line, { cwd: "/tmp" })] })]),
     ["2b-i #5 moves: chdir away from the cwd, then a ../ path to a folder above the skill", ({ root }) => ({ before: [codexCommand(`chdir ${root}/work/sub && rm -rf ../../skills`, { cwd: join(root, "work") })] })],
     ["2b-i #5 moves: builtin cd away from the cwd, then a ../ path to a folder above the skill", ({ root }) => ({ before: [codexCommand(`builtin cd ${root}/work/sub && rm -rf ../../skills`, { cwd: join(root, "work") })] })],
     ["2b-i #5 moves: noglob cd away from the cwd, then a ../ path to a folder above the skill", ({ root }) => ({ before: [codexCommand(`noglob cd ${root}/work/sub && rm -rf ../../skills`, { cwd: join(root, "work") })] })],
