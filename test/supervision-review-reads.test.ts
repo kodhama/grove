@@ -1440,6 +1440,12 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
       symlinkSync(dir, join(root, "link"));
       return { before: [codexCommand(`touch ${join(root, "link", "references", "new.md")}`)] };
     }],
+    ["2b-i #1 escaped <<: cat \\<<EOF reads the lines after it as commands, rm -rf skills run in its root", ({ root }) => ({ before: [codexCommand("cat \\<<EOF\nrm -rf skills\nEOF", { cwd: root })] })],
+    ["2b-i #1 quoted << (a pin): cat '<<'EOF reads the lines after it as commands, run in its root", ({ root }) => ({ before: [codexCommand("cat '<<'EOF\nrm -rf skills\nEOF", { cwd: root })] })],
+    ["2b-i #1 quoted << (a pin): cat \"<<\"EOF reads the lines after it as commands, run in its root", ({ root }) => ({ before: [codexCommand("cat \"<<\"EOF\nrm -rf skills\nEOF", { cwd: root })] })],
+    ["2b-i #1 << in a body: a quoted <<'Y' inside an unquoted heredoc body hides no $( ), run in its root", ({ root }) => ({ before: [codexCommand("cat <<EOF\n<<'Y'\n$(rm -rf skills)\nY\nEOF", { cwd: root })] })],
+    ["2b-i #1 =( ): zsh's =( ) runs its commands, run in its root", ({ root }) => ({ before: [codexCommand("cat =(rm -rf skills)", { cwd: root })] })],
+    ["2b-i #1 =( ): a read-only command given a =( ) word is flagged as for $( ), run from /tmp", () => ({ before: [codexCommand("cat =(cat /tmp/x)", { cwd: "/tmp" })] })],
   ])("void: %s", (_what, make) => {
     expect(written(make)).toBe(true);
   });

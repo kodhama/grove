@@ -160,8 +160,19 @@ const EVALUATED = /[$`]/;
  * them.
  */
 const heredocCommands = (body) => {
-  const { found, held, closed, lost, unsure, evaluates } = scan(body, true);
-  return { commands: closed ? found.slice(1) : [], held: closed ? held.slice(1) : [], lost, unsure, evaluates: evaluates || EVALUATED.test(found[0]) };
+  const read = (nested) => {
+    const { found, held, closed, lost, unsure, evaluates, heredoc } = scan(body, true, nested);
+    return { commands: closed ? found.slice(1) : [], held: closed ? held.slice(1) : [], lost, unsure, evaluates: evaluates || EVALUATED.test(found[0]), heredoc };
+  };
+  const first = read(true);
+  if (!first.heredoc) return first;
+  // A `<<` in the body is text to the shell, so the body is read again whole,
+  // and a `$(` the nested reading dropped, as behind a quoted `<<'Y'`, is found.
+  const whole = read(false);
+  return {
+    commands: [...first.commands, ...whole.commands], held: [...first.held, ...whole.held], lost: first.lost || whole.lost,
+    unsure: first.unsure || whole.unsure, evaluates: first.evaluates || whole.evaluates,
+  };
 };
 
 /**
@@ -277,9 +288,12 @@ function readHeredocs(line) {
       unsure ||= exact < 0 || /[#'"`]/.test([...lines.slice(0, n), text.slice(0, operator.index)].join("\n"));
       const runs = exact >= 0 && !escaped && !quoted;
       if (runs) bodies.push(lines.slice(next, end).join("\n"));
-      marks.push({ at: operator.index, length: taken.length, mark: runs ? HEREDOC_MARK : "" });
+      // An escaped `\<<` starts no heredoc: its lines stay commands, and its body is read as one too.
+      const plain = /(?:^|[^\\])(?:\\\\)*\\$/.test(text.slice(0, operator.index));
+      marks.push(plain ? { at: operator.index + taken.length, length: 0, mark: runs ? HEREDOC_MARK : "" }
+        : { at: operator.index, length: taken.length, mark: runs ? HEREDOC_MARK : "" });
       fed = true;
-      next = exact < 0 ? lines.length : end + 1;
+      if (!plain) next = exact < 0 ? lines.length : end + 1;
     }
     for (const { at, length, mark } of marks.reverse()) text = text.slice(0, at) + mark + text.slice(at + length);
     kept.push(text);
@@ -298,8 +312,8 @@ function readHeredocs(line) {
  * or an unquoted `()` or a function definition, which this scan does not
  * always read as zsh does.
  */
-function scan(line, heredoc = false) {
-  const { text, bodies, fed, unsure: unsureHeredoc } = readHeredocs(line);
+function scan(line, heredoc = false, nested = true) {
+  const { text, bodies, fed, unsure: unsureHeredoc } = nested ? readHeredocs(line) : { text: line, bodies: [], fed: false, unsure: false };
   const found = [""];
   // Whether each command's words held a `$(` or backtick substitution, which
   // the scan lifts out as a command of its own: its output becomes words.
@@ -522,6 +536,10 @@ function scan(line, heredoc = false) {
       // An array's words, as in `a=(x y)`, are no commands, on any line.
       wordStart = /\s/.test(char);
       evaluates ||= EVALUATED.test(char);
+    } else if (char === "(" && text[i - 1] === "=" && (i === 1 || /[\s;&|(]/.test(text[i - 2])) && frame.at !== null) {
+      // zsh's `=(…)`, where a word starts, runs a command as `$(` does and
+      // gives its output's file as the word, so it marks its command.
+      push("substitution", true);
     } else if (char === "(" && /[<>]/.test(text[i - 1]) && frame.at !== null) {
       // A process substitution, `<(…)` or `>(…)`, runs a command as `$(` does.
       push("substitution");
