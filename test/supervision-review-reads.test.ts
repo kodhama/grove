@@ -1486,6 +1486,15 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["2b-i #7 uncounted moves: zsh's foreach with a cd .., then a relative write, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("foreach i (1 2 3) cd ..; end; rm -rf skills", { cwd: join(root, "a", "b", "c") })] })],
     ["2b-i #7 uncounted moves: a relative write in the loop body before its cd .., run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("for i in 1 2 3 4; do rm -rf skills; cd ..; done", { cwd: join(root, "a", "b", "c") })] })],
     ["2b-i #7 uncounted moves: eval's cd .., then a relative write, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("eval 'cd ..'; eval 'cd ..'; eval 'cd ..'; rm -rf skills", { cwd: join(root, "a", "b", "c") })] })],
+    ...([
+      ["a loop's cd .., then a writer with a cd word before its target", "for i in 1 2 3; do cd ..; done; rm -rf cd skills"],
+      ["a loop's cd .., then a writer with a cd word after its target", "for i in 1 2 3; do cd ..; done; rm -rf skills cd /tmp/none"],
+      ["a loop's cd .., then an eval whose code writes, then moves", "for i in 1 2 3; do cd ..; done; eval \"rm -rf skills; cd /tmp/none\""],
+      ["three evals that each move, then write", "eval 'cd ..; rm -rf skills'; eval 'cd ..; rm -rf skills'; eval 'cd ..; rm -rf skills'"],
+      ["a loop of an eval that moves, then writes", "for i in 1 2 3; do eval 'cd ..; rm -rf skills'; done"],
+      ["evals that move, then a writer with a cd word", "eval 'cd ..'; eval 'cd ..'; eval 'cd ..'; rm -rf skills cd ."],
+    ] as [string, string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
+      [`2b-i R1 #1 only a pure move is exempt: ${what}, run in <root>/a/b/c`, ({ root }) => ({ before: [codexCommand(line, { cwd: join(root, "a", "b", "c") })] })]),
   ])("void: %s", (_what, make) => {
     expect(written(make)).toBe(true);
   });
@@ -1520,6 +1529,7 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["2b-i #6 key=value: dd of= names an unrelated file", () => ({ before: [codexCommand("dd if=/dev/zero of=/Users/maintainer/x count=1")] })],
     ["2b-i #7 uncounted moves: a for loop's cd .. with no write after it, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("for i in 1 2 3; do cd ..; done; pwd", { cwd: join(root, "a", "b", "c") })] })],
     ["2b-i #7 uncounted moves: a for loop's cd .., then a write to an absolute path elsewhere, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("for i in 1 2 3; do cd ..; done; touch /Users/maintainer/x", { cwd: join(root, "a", "b", "c") })] })],
+    ["2b-i R1 #1 a pure move is exempt: evals whose code only moves, then pwd, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("eval 'cd ..'; builtin eval 'noglob cd ..'; pwd", { cwd: join(root, "a", "b", "c") })] })],
   ])("not void: %s", (_what, make) => {
     expect(written(make)).toBe(false);
   });

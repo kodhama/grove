@@ -400,33 +400,31 @@ function namesFile(path, cwd, file) {
  * distinct bases, where it stops. `uncounted` says a move may run any
  * number of times, so the bases cannot hold where it went: a move on a line
  * that loops (`loops`, from the scan, or a `repeat` or `foreach` word), or
- * a move or `eval` in the code `eval` runs. `movers` holds the indexes of
- * the commands that move.
+ * a move or `eval` in the code `eval` runs.
  */
 function shellBases(commands, cwd, file, loops = false) {
   const bases = [cwd];
   let reaches = false;
   const movesAt = commands.map((words) => words.flatMap((word, i) => (isMove(word) ? [words.slice(i + 1)] : [])));
   const moves = movesAt.flat();
-  // The commands that move, by a move in their words or in the code `eval` runs, which the gate cannot count.
-  const evalMoves = commands.map((words) => words.some((word, i) => isEval(word) && movesIn(words.slice(i + 1).join(" "))));
-  const movers = new Set(commands.flatMap((_, at) => (evalMoves[at] || movesAt[at].length > 0 ? [at] : [])));
+  // A move in the code `eval` runs, which the gate cannot count.
+  const evalMoves = commands.some((words) => words.some((word, i) => isEval(word) && movesIn(words.slice(i + 1).join(" "))));
   const looped = loops || commands.some((words) => words.some((word) => LOOPS.has(basename(word))));
-  const uncounted = (looped && moves.length > 0) || evalMoves.some(Boolean);
+  const uncounted = (looped && moves.length > 0) || evalMoves;
   for (const words of moves) {
     const operands = withoutQuiet(words);
     const [dir] = operands;
     const from = operands.length !== 1 || EXPANDS.test(dir) || /^[-+]/.test(dir) ? []
       : isAbsolute(dir) ? [null] : bases.filter((base) => base !== null);
     if (from.length === 0) reaches = true;
-    if (bases.length + from.length > MAX_BASES) return { bases, reaches: true, uncounted, movers };
+    if (bases.length + from.length > MAX_BASES) return { bases, reaches: true, uncounted };
     for (const base of from) {
       reaches ||= namesFile(dir, base, file);
       const next = resolvedFile(dir, base);
       if (!bases.includes(next)) bases.push(next);
     }
   }
-  return { bases, reaches, uncounted, movers };
+  return { bases, reaches, uncounted };
 }
 
 /** Commands that run their body more than once: zsh's `repeat` and `foreach`, as words (`for`, `while` and the like are the scan's). */
@@ -435,6 +433,33 @@ const LOOPS = new Set(["repeat", "foreach"]);
 /** Whether shell code moves the shell, or runs `eval` again, wherever in a command's words. */
 function movesIn(code) {
   return shellCommands(code).commands.some((words) => words.some((word) => isMove(word) || isEval(word)));
+}
+
+/** Words that may come before a move without changing where it goes. */
+const MOVE_PREFIXES = new Set(["builtin", "command", "noglob"]);
+/** A command's words past its leading `MOVE_PREFIXES` words. */
+const pastPrefixes = (words) => words.slice(Math.max(0, words.findIndex((word) => !MOVE_PREFIXES.has(word))));
+
+/** Whether a command is nothing but a move: `MOVE_PREFIXES` words, then the move, then at most its one operand. */
+function onlyMoves(words) {
+  const [move, ...operands] = pastPrefixes(words);
+  return move !== undefined && isMove(move) && operands.length <= 1;
+}
+
+/**
+ * Whether a command, given no settings, is nothing but a move, or an `eval`
+ * (after `MOVE_PREFIXES` words) whose code is one or more commands, each
+ * nothing but a move, with no setting or substitution. Only such a command
+ * is spared the relative-word test of a line whose moves are uncounted.
+ */
+function pureMove(words, settings) {
+  if (settings.length > 0) return false;
+  if (onlyMoves(words)) return true;
+  const [name, ...code] = pastPrefixes(words);
+  if (name === undefined || !isEval(name)) return false;
+  const inner = shellCommands(code.join(" "));
+  return inner.closed && inner.commands.length > 0
+    && inner.commands.every((command, at) => onlyMoves(command) && inner.settings[at].length === 0 && !inner.substituted[at]);
 }
 
 /** Whether a word, or its text after a `=`, is a relative path: neither absolute nor an option. */
@@ -634,18 +659,19 @@ function runsCode([name, ...words], bases, file, depth) {
  * from any base or that the shell would expand, the word's text after each
  * `=` tested as the word is, and the leading `NAME=value` settings the
  * command was given too (`settings`). On a line whose moves the gate cannot
- * count (`uncounted`), such a command that does not move voids when any of
- * its words or settings is relative: neither absolute nor an option. Past
+ * count (`uncounted`), such a command voids when any of its words or
+ * settings is relative: neither absolute nor an option, unless it is nothing
+ * but a move (`pureMove`). Past
  * `MAX_DEPTH` shells deep it fails closed.
  */
 function lineWrites(line, cwd, file, depth) {
   if (depth > MAX_DEPTH) return true;
   const { commands, substituted, settings, closed, heredoc, loops } = shellCommands(line);
   if (!closed) return true;
-  const { bases, reaches, uncounted, movers } = shellBases(commands, cwd, file, loops);
+  const { bases, reaches, uncounted } = shellBases(commands, cwd, file, loops);
   const namesFromABase = (part) => bases.some((base) => namesFile(part, base, file));
   return commands.some((words, at) => !readsOnly(words, substituted[at]) && (reaches || substituted[at] || takesHiddenText(words, heredoc)
-    || (uncounted && !movers.has(at) && [...settings[at], ...words.slice(1)].some(relativeWord))
+    || (uncounted && !pureMove(words, settings[at]) && [...settings[at], ...words.slice(1)].some(relativeWord))
     || runsFrom(words).some((run) => runsCode(run, bases, file, depth) || evaluatesArithmetic(run))
     || [...settings[at], ...words].some((word) => withValues(word).some((part) => EXPANDS.test(part))
       || [...new Set([...withValues(word), ...word.split(/[<>|&]+/)])].some(namesFromABase))));
