@@ -405,7 +405,7 @@ also have surrounding quotes.
   use` when any record of its thread, up to the use, may have written
   anything under the folder of the SKILL.md it read (a patch or command
   naming a file under that folder, the folder or one above it, from its own
-  folder or any folder a `cd` or `pushd` on its line moves to, other than a
+  folder or any folder a `cd`, `pushd` or `chdir` on its line moves to, other than a
   read-only `cat`, `head`, `tail`, `grep`, `rg --no-config`, `wc`, `ls` or
   `sed -n` line range, each allowed a `2>/dev/null` or `2>&1`, with no word
   holding a `$` or a backtick, which zsh can evaluate, as in `cat ${(e)x}`;
@@ -413,9 +413,11 @@ also have surrounding quotes.
   output becomes words the gate cannot see, as in `rm $(cat f)` or
   `sed -n $(cat f) 1p SKILL.md`, or that is only such a substitution, whose
   output may be the command (`$(cat f)`), a choice that voids more than
-  writes, as `echo $(date)` and `X=$(cat f)` do;
-  `cd`, `pushd` and `popd` are not read-only; any other command on a line
-  whose `cd` or `pushd` may reach the skill's folder or one above it, or goes
+  writes, as `echo $(date)` and `X=$(cat f)` do, and so does a process
+  substitution's `<(` or `>(` or zsh's `=( )`, whose file may hold code, as
+  in `sed -n -f <(…) x`, even one that only reads;
+  `cd`, `pushd`, `chdir` and `popd` are not read-only; any other command on a line
+  whose `cd`, `pushd` or `chdir` may reach the skill's folder or one above it, or goes
   where the gate cannot tell, or whose moves would give more than 64 folders
   to resolve from; an interpreter with a word holding the folder's path, its
   name or `SKILL.md`, as inline code can, or a shell's `-c` code that would
@@ -443,7 +445,41 @@ also have surrounding quotes.
   `timeout 60`, `sudo`) hides neither test, and `echo bash -c x` voids as
   `bash -c x` would; so does a
   `printf` or `print -f` anywhere in the words, as `echo printf %d x`
-  does. A skill may be
+  does. Code that a command runs as a string is read the same way as a
+  shell's `-c` code, wherever the command sits in the words: `eval`'s
+  words joined, every `env -S` (`--split-string`), every `-c` of `su` and
+  `flock`, `watch`'s words, tmux's own `-c` and the command after tmux's
+  `new-session`. Each runner's options are read by its own grammar, and
+  where the gate cannot be certain of that grammar the command voids: a
+  long option that starts the name of one that carries code is that option
+  (`env --split`, `flock --comm`), as getopt takes a prefix; any other long
+  option or a short letter the runner does not have voids; a tmux command
+  name may be shortened (`new-sess`, `split-w`), and one that starts several
+  pane-making commands voids; an `env -S` string holding a backslash or a
+  `$` voids, since env applies its own escapes. Where the gate cannot tell
+  that code or the folder it runs from, the command voids too: `su` with no
+  `-c` or as a login (`su -`), `env -C`, a `-c` beside tmux's
+  `new-session`, and tmux's `new-window`, `split-window`, `respawn-pane`
+  and `respawn-window`, which run from a session's folder. A move is read
+  wherever it sits in a command's words, so `builtin cd` and `noglob cd`
+  move the shell too, and `echo cd x` adds a folder, an accepted
+  over-void. A word holding `=` is also tested by its text after each `=`,
+  so `dd of=<path>` and `--output=<path>` name their path, and so are the
+  leading `NAME=value` settings of a command that is not read-only
+  (`F=<path> python3 -c …`). A move the gate cannot count, on a line with
+  a `for`, `select`, `while`, `until`, `repeat` or `foreach` loop, or in
+  `eval`'s code, voids the line when any command that is not read-only has
+  a relative word, as `for i in 1 2 3; do cd ..; done; rm -rf skills` does.
+  Only a command that is nothing but a move is spared (`builtin`, `command`
+  or `noglob`, the move, at most its one operand, no setting), or an `eval`
+  whose code is only such moves, so `rm -rf cd skills` after the loop voids
+  too. A writer whose words are only options and absolute paths keeps the
+  read (`touch /abs`, `cp --target-directory=/abs /abs`), but a `key=value`
+  word or a leading setting voids even when its value is absolute
+  (`of=/abs`, `F=/abs`), since its text before the `=` is a relative
+  word. An escaped `\<<`
+  starts no heredoc, a `<<` inside an unquoted heredoc's body is text, so a
+  `$( )` behind it is read, and zsh's `=( )` runs its commands. A skill may be
   read in chunks, so once a Codex call fails so,
   every Codex call before it in its thread that read the same skill file
   does too; a call whose skill file is unknown (a relative read with no
@@ -639,30 +675,25 @@ lets a consuming repo name the commit it pins by its version.
   text, so code that assembles them (`'SKI'+'LL.md'`, `path.join`) is missed,
   as is the inline code of a command not on the interpreter list (`perl -e`,
   `ruby -e`) and what a script file holds.
-- **`chdir`, `builtin cd` and `noglob cd` are not read as moves.** Only a
-  first word `cd` or `pushd` adds a folder to resolve from, so
-  `chdir <dir> && rm -rf ../../skills` keeps the read.
 - **A bare relative path in an `apply_patch` keeps the read** when it names a
   file under the skill's folder (`references/x.md`). A patch has no working
   folder to resolve it from, so only a path that ends with the skill file's
   own tail (`SKILL.md`) or starts with the folder's trailing names, such as
   `<skill>/references/x.md` or `skills/<skill>/references/x.md`, is caught.
-- **`eval` is not parsed again.** Its quoted code is one word, so
-  `eval 'echo x > /path/to/<skill>/SKILL.md'`, run from another folder,
-  keeps the read.
-- **Two shell forms hide a writer from the reader.** An escaped `<<`
-  (`cat \<<EOF`) makes the next lines read as a heredoc body, and zsh's
-  `=( )` reads as a plain word, so a writer inside it keeps the read.
-- **A path given as `key=value` or `NAME=value` keeps the read.** A word
-  such as `of=<skill>/SKILL.md` (`dd`), `--output=<path>`, or a leading
-  setting such as `F=<path> python3 -c …` does not name the file to the
-  gate, so the write it allows is missed. A later change fixes it.
-- **A command that runs a code string through a shell keeps the read.**
-  `env -S` (`--split-string`), `su -c`, `flock -c`, `watch` and
-  `tmux new-session` carry the shell and its code inside one word, so
-  `env -S "zsh -c 'rm -rf skills'"` and `flock /tmp/l -c "rm -rf skills"`,
-  run from the folder above `skills`, keep the read. A later change fixes
-  it.
+- **Other commands that run a code string keep the read.** Only `eval`,
+  `env -S`, `su -c`, `flock -c`, `watch` and tmux's `new-session` are read
+  as running code; `script -c`, `runuser -c`, `sg`, and tmux's `run-shell`,
+  `if-shell` and `send-keys` are not. A writer in their code keeps the read
+  from any folder when it names the skill's file by absolute path, and from
+  a folder above the skill's, such as the one above `skills`, when it names
+  it relatively.
+- **A path attached to a short option keeps the read.** Only a word's text
+  after `=` is tested apart from the word, so `curl -o<path>`,
+  `sort -o<path>` and `cp -t<dir>` naming the skill's file or folder keep
+  it. A later change fixes it.
+- **zsh's short `for` loop hides its body.** In `for i (1 2 3) rm -rf
+  skills; true` the body after the list is read as no command, so a writer
+  there, or a `cd ..` it repeats, keeps the read.
 - **A shell's `-c` re-parse voids more than it runs.** It also reads the
   `$0` and positional words after the code as code, so
   `bash -c 'cat /dev/null' test` voids.

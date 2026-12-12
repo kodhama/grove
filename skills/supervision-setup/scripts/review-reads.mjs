@@ -279,7 +279,7 @@ function ownRecords({ recorded, first }, sidecar = null) {
 
 /**
  * Commands that only read, when no word of theirs redirects (F11). `cd`,
- * `pushd` and `popd` are not on it: zsh can evaluate a `cd` operand, as in
+ * `pushd`, `chdir` and `popd` are not on it: zsh can evaluate a `cd` operand, as in
  * `cd ${(e)x}`, so a move's own words still void as any other command's do,
  * and `shellBases` tracks where a move goes for the commands after it.
  */
@@ -289,7 +289,11 @@ const QUIET = new Set(["2>/dev/null", "2>&1"]);
 /** A command's words with its `QUIET` redirects left out. */
 const withoutQuiet = (words) => words.filter((word) => !QUIET.has(word));
 /** Commands that move the shell to their one operand. */
-const MOVES = new Set(["cd", "pushd"]);
+const MOVES = new Set(["cd", "pushd", "chdir"]);
+/** Whether a word names a move, as a path to it does too. */
+const isMove = (word) => MOVES.has(basename(word));
+/** Whether a word names `eval`, as a path to it does too. */
+const isEval = (word) => basename(word) === "eval";
 /** The most bases a line's moves may hold before the gate stops resolving them and fails closed. */
 const MAX_BASES = 64;
 /** A `sed` script that only prints line ranges. */
@@ -334,6 +338,9 @@ function readsOnly([name, ...words], substituted = false) {
   if (name === "rg") return rest.includes("--no-config") && !rest.some((word) => word.startsWith("--pre") || word.startsWith("--hostname-bin"));
   return READ_ONLY.has(name) || (name === "sed" && sedPrints(rest));
 }
+
+/** A word, and its text after each `=` in it, as a `key=value`, `--option=value` or `NAME=value` word gives a path. */
+const withValues = (word) => [word, ...[...word.matchAll(/=/g)].map(({ index }) => word.slice(index + 1))];
 
 /** A redirect word: `<`, `>`, `2>`, `&>`, `<<<` and the like, with its target attached or not. */
 const REDIRECT = /^(?:\d*|&)[<>]/;
@@ -381,33 +388,82 @@ function namesFile(path, cwd, file) {
 
 /**
  * Where a line's relative words may be resolved from (`bases`): the item's
- * `cwd`, and each `cd` or `pushd` operand on the line resolved against every
- * base before it, a union that holds for any order the commands run in. A
- * `popd` returns only to a base already held. `reaches` says a move may have
- * reached `file`'s folder or one above it, or gone where the gate cannot
- * tell: an operand that expands, starts with `-` or `+`, is missing (HOME)
- * or not alone (zsh's `cd old new`), or is relative with no base; or the
- * moves would hold more than `MAX_BASES` distinct bases, where it stops.
+ * `cwd`, and each `cd`, `pushd` or `chdir` operand on the line resolved
+ * against every base before it, a union that holds for any order the
+ * commands run in. A move is read at any suffix of a command's words, so
+ * `builtin cd` and `noglob cd` count, and `echo cd x` adds a base too, an
+ * accepted over-void. A `popd` returns only to a base already held.
+ * `reaches` says a move may have reached `file`'s folder or one above it,
+ * or gone where the gate cannot tell: an operand that expands, starts with
+ * `-` or `+`, is missing (HOME) or not alone (zsh's `cd old new`), or is
+ * relative with no base; or the moves would hold more than `MAX_BASES`
+ * distinct bases, where it stops. `uncounted` says a move may run any
+ * number of times, so the bases cannot hold where it went: a move on a line
+ * that loops (`loops`, from the scan, or a `repeat` or `foreach` word), or
+ * a move or `eval` in the code `eval` runs.
  */
-function shellBases(commands, cwd, file) {
+function shellBases(commands, cwd, file, loops = false) {
   const bases = [cwd];
   let reaches = false;
-  for (const [name, ...words] of commands) {
-    if (!MOVES.has(name)) continue;
+  const movesAt = commands.map((words) => words.flatMap((word, i) => (isMove(word) ? [words.slice(i + 1)] : [])));
+  const moves = movesAt.flat();
+  // A move in the code `eval` runs, which the gate cannot count.
+  const evalMoves = commands.some((words) => words.some((word, i) => isEval(word) && movesIn(words.slice(i + 1).join(" "))));
+  const looped = loops || commands.some((words) => words.some((word) => LOOPS.has(basename(word))));
+  const uncounted = (looped && moves.length > 0) || evalMoves;
+  for (const words of moves) {
     const operands = withoutQuiet(words);
     const [dir] = operands;
     const from = operands.length !== 1 || EXPANDS.test(dir) || /^[-+]/.test(dir) ? []
       : isAbsolute(dir) ? [null] : bases.filter((base) => base !== null);
     if (from.length === 0) reaches = true;
-    if (bases.length + from.length > MAX_BASES) return { bases, reaches: true };
+    if (bases.length + from.length > MAX_BASES) return { bases, reaches: true, uncounted };
     for (const base of from) {
       reaches ||= namesFile(dir, base, file);
       const next = resolvedFile(dir, base);
       if (!bases.includes(next)) bases.push(next);
     }
   }
-  return { bases, reaches };
+  return { bases, reaches, uncounted };
 }
+
+/** Commands that run their body more than once: zsh's `repeat` and `foreach`, as words (`for`, `while` and the like are the scan's). */
+const LOOPS = new Set(["repeat", "foreach"]);
+
+/** Whether shell code moves the shell, or runs `eval` again, wherever in a command's words. */
+function movesIn(code) {
+  return shellCommands(code).commands.some((words) => words.some((word) => isMove(word) || isEval(word)));
+}
+
+/** Words that may come before a move without changing where it goes. */
+const MOVE_PREFIXES = new Set(["builtin", "command", "noglob"]);
+/** A command's words past its leading `MOVE_PREFIXES` words. */
+const pastPrefixes = (words) => words.slice(Math.max(0, words.findIndex((word) => !MOVE_PREFIXES.has(word))));
+
+/** Whether a command is nothing but a move: `MOVE_PREFIXES` words, then the move, then at most its one operand. */
+function onlyMoves(words) {
+  const [move, ...operands] = pastPrefixes(words);
+  return move !== undefined && isMove(move) && operands.length <= 1;
+}
+
+/**
+ * Whether a command, given no settings, is nothing but a move, or an `eval`
+ * (after `MOVE_PREFIXES` words) whose code is one or more commands, each
+ * nothing but a move, with no setting or substitution. Only such a command
+ * is spared the relative-word test of a line whose moves are uncounted.
+ */
+function pureMove(words, settings) {
+  if (settings.length > 0) return false;
+  if (onlyMoves(words)) return true;
+  const [name, ...code] = pastPrefixes(words);
+  if (name === undefined || !isEval(name)) return false;
+  const inner = shellCommands(code.join(" "));
+  return inner.closed && inner.commands.length > 0
+    && inner.commands.every((command, at) => onlyMoves(command) && inner.settings[at].length === 0 && !inner.substituted[at]);
+}
+
+/** Whether a word, or its text after a `=`, is a relative path: neither absolute nor an option. */
+const relativeWord = (word) => withValues(word).some((part) => part !== "" && !part.startsWith("-") && !isAbsolute(part));
 
 /**
  * Commands that evaluate their words as arithmetic, where a value read at
@@ -474,16 +530,217 @@ function evaluatesArithmetic([name, ...words]) {
  * command that may evaluate arithmetic (`typeset`, `printf` and `print`
  * among them), wherever it sits, so a wrapper before it that keeps it as
  * its own word (`nohup`, `builtin`, `timeout 60`, `sudo noglob`) hides it
- * from neither `runsCode` nor `evaluatesArithmetic`. It needs
- * no list of wrappers, and voids more than runs: `echo bash -c x` is read
- * as `bash -c x`.
+ * from neither `runsCode` nor `evaluatesArithmetic`. It needs no list of
+ * wrappers, and voids more than runs: `echo bash -c x` is read as
+ * `bash -c x`. A word that names a command in `CODE_RUNNERS` starts a run
+ * too, as in `builtin eval`.
  */
 function runsFrom(words) {
   return words.flatMap((word, i) => {
     const command = basename(word);
     return SHELLS.has(command) || INTERPRETERS.has(command) || ARITHMETIC.has(command) || TYPESETS.has(command)
-      || FORMATTERS.has(command) ? [words.slice(i)] : [];
+      || FORMATTERS.has(command) || CODE_RUNNERS.has(command) ? [words.slice(i)] : [];
   });
+}
+
+/** Commands that run a string of their words as shell code, read as a shell's `-c` code is. */
+const CODE_RUNNERS = new Set(["eval", "env", "su", "flock", "watch", "tmux"]);
+/** The tmux commands whose command runs from the folder the tmux client runs in. */
+const TMUX_HERE = new Set(["new-session", "new"]);
+/** The tmux commands whose command runs from a session's or a pane's folder, which the gate cannot tell. */
+const TMUX_ELSEWHERE = new Set(["new-window", "neww", "split-window", "splitw", "respawn-pane", "respawnp", "respawn-window", "respawnw"]);
+/** The tmux commands that make a pane, each name with its alias. */
+const TMUX_PANES = [["new-session", "new"], ["new-window", "neww"], ["split-window", "splitw"], ["respawn-pane", "respawnp"], ["respawn-window", "respawnw"]];
+
+/**
+ * The pane-making tmux command a command word names, as tmux takes the
+ * shortest unambiguous form of a command: a name or an alias given whole,
+ * else the one whose name or alias the word starts. Undefined when it
+ * names none; null when it starts several, which the gate cannot place.
+ */
+function tmuxPane(word) {
+  const whole = TMUX_PANES.find((names) => names.includes(word));
+  if (whole) return whole[0];
+  const started = TMUX_PANES.filter((names) => word !== "" && names.some((name) => name.startsWith(word)));
+  return started.length > 1 ? null : started[0]?.[0];
+}
+
+/**
+ * How a code runner reads its own options, as getopt does: `flags`, the
+ * short letters that take no value; `values`, those that take one, the rest
+ * of the word or the next word; `longs`, each long name with the short
+ * letter it stands for, or what it takes (`false` nothing, `true` a value
+ * after `=` or the next word, `"optional"` a value only after `=`); `code`, the
+ * letters whose value is code; `permutes`, whether its options may follow
+ * other words (GNU getopt's default), where else they end at the first word
+ * that is no option, or at `--`; `dash`, whether a lone `-` is an option.
+ * GNU env and BSD env, util-linux su and flock, procps watch, and tmux.
+ */
+const RUNNER_OPTIONS = {
+  env: {
+    flags: "i0v", values: "uaCPS", code: "S", dash: true,
+    longs: {
+      "ignore-environment": "i", null: "0", unset: "u", chdir: "C", "split-string": "S", argv0: "a", debug: "v",
+      "block-signal": "optional", "default-signal": "optional", "ignore-signal": "optional",
+      "list-signal-handling": false, help: false, version: false,
+    },
+  },
+  su: {
+    flags: "flmpPhV", values: "cgGsw", code: "c", permutes: true,
+    longs: {
+      command: "c", "session-command": "c", fast: "f", group: "g", "supp-group": "G", login: "l",
+      "preserve-environment": "m", pty: "P", shell: "s", "whitelist-environment": "w", help: "h", version: "V",
+    },
+  },
+  flock: {
+    flags: "sexnoFuhV", values: "wEc", code: "c",
+    longs: {
+      shared: "s", exclusive: "x", unlock: "u", nonblock: "n", nonblocking: "n", nb: "n", timeout: "w", wait: "w",
+      "conflict-exit-code": "E", close: "o", "no-fork": "F", verbose: false, help: "h", version: "V", command: "c",
+    },
+  },
+  watch: {
+    flags: "bcCdeghprtwvx", values: "nq", code: "",
+    longs: {
+      beep: "b", color: "c", "no-color": "C", differences: "optional", errexit: "e", chgexit: "g", equexit: "q",
+      interval: "n", precise: "p", "no-rerun": "r", "no-title": "t", "no-wrap": "w", exec: "x", help: "h", version: "v",
+    },
+  },
+  tmux: { flags: "2CDhlNuVv", values: "cfLST", longs: {}, code: "c" },
+};
+
+/**
+ * A code runner's own options, read by its grammar (`RUNNER_OPTIONS`):
+ * `options`, each as `{ name, value, at }`, `name` its short letter (a long
+ * one that stands for a letter gives that letter) or its long name, `value`
+ * its value or null, and `at` the index of the word that ends it; and `end`,
+ * the index of the first word past them. A long name that is not one of the
+ * runner's, but starts the name of a long option that carries code, is that
+ * option, as getopt takes an unambiguous prefix. Null where the gate cannot
+ * read them with certainty: a letter or a long name the grammar does not
+ * hold, or a value missing or given to an option that takes none.
+ */
+function runnerOptions({ flags, values, longs, code, permutes = false, dash = false }, words) {
+  const options = [];
+  const codeLongs = Object.keys(longs).filter((name) => code.includes(longs[name]));
+  for (let i = 0; i < words.length; i += 1) {
+    const word = words[i];
+    if (word === "-" && dash) continue;
+    if (word === "--" || !word.startsWith("-") || word === "-") {
+      if (permutes) continue;
+      return { options, end: word === "--" ? i + 1 : i };
+    }
+    if (word.startsWith("--")) {
+      const eq = word.indexOf("=");
+      const typed = word.slice(2, eq < 0 ? undefined : eq);
+      const name = Object.hasOwn(longs, typed) ? typed : codeLongs.find((long) => long.startsWith(typed));
+      if (name === undefined) return null;
+      const stands = typeof longs[name] === "string" && longs[name] !== "optional" ? longs[name] : null;
+      const takes = stands === null ? longs[name] : values.includes(stands);
+      let value = null;
+      if (takes === true) value = eq >= 0 ? word.slice(eq + 1) : words[++i];
+      else if (eq >= 0) {
+        if (takes !== "optional") return null;
+        value = word.slice(eq + 1);
+      }
+      if (value === undefined) return null;
+      options.push({ name: stands ?? name, value, at: i });
+      continue;
+    }
+    for (let k = 1; k < word.length; k += 1) {
+      const letter = word[k];
+      if (flags.includes(letter)) {
+        options.push({ name: letter, value: null, at: i });
+        continue;
+      }
+      if (!values.includes(letter)) return null;
+      const value = word.slice(k + 1) || words[++i];
+      if (value === undefined) return null;
+      options.push({ name: letter, value, at: i });
+      break;
+    }
+  }
+  return { options, end: words.length };
+}
+
+/**
+ * The values given to an option: the letter `short` in a group of short
+ * options, its value the rest of the word or the next word, or a long option
+ * in `longs`, its value after `=` or the next word. Null when one has none.
+ */
+function optionValues(words, short, longs) {
+  const values = [];
+  for (let i = 0; i < words.length; i += 1) {
+    const word = words[i];
+    const long = longs.find((name) => word === name || word.startsWith(`${name}=`));
+    const at = !long && /^-[^-]/.test(word) ? word.indexOf(short) : -1;
+    if (!long && at < 0) continue;
+    const value = long ? (word === long ? words[++i] : word.slice(long.length + 1)) : word.slice(at + 1) || words[++i];
+    if (value === undefined) return null;
+    values.push(value);
+  }
+  return values;
+}
+
+/**
+ * The code `env` runs for a `-S` string and the words after it, joined.
+ * Null when the string holds a backslash or a `$`: env splits it by its own
+ * escapes (`\_`, `\t`, `\c`, `${VAR}` and others), which the gate does
+ * not apply.
+ */
+const splitCode = (value, after) => (/[\\$]/.test(value) ? null : [[value, ...after].join(" ")]);
+
+/** Each run of a command's words from a word that is no option, joined by spaces: one is the command, wherever options end. */
+const fromEachStart = (words) => words.flatMap((word, i) => (word.startsWith("-") ? [] : [words.slice(i).join(" ")]));
+
+/**
+ * The shell code a command in `CODE_RUNNERS` runs, its options read by the
+ * runner's grammar (`runnerOptions`): `eval`'s words joined by spaces;
+ * each `env` `-S` or `--split-string` string with its words after it
+ * (`splitCode`); every `-c` or `--command` code of `su` (or
+ * `--session-command`) and `flock`, with the older reading, a `c` anywhere
+ * in a group, beside it; `watch`'s words, and the words after tmux's
+ * `new-session`, each tried from every word that is no option; and tmux's
+ * own `-c` code, a command word read as tmux reads it (`tmuxPane`). Null
+ * when the gate cannot tell what code it runs, or from
+ * where: options the grammar cannot read with certainty, a value missing, an
+ * `env` string with an escape, `su` with no code (it runs a shell on its
+ * input) or as a login (`-`, `-l`, `--login`: from the user's home),
+ * `env -C` or `--chdir`, a `-c` with tmux's `new-session`, a tmux command
+ * word that starts several pane-making commands, and the tmux commands that
+ * run from a session's or a pane's folder (`new-window`, `split-window`,
+ * `respawn-pane`, `respawn-window`).
+ */
+function codeOf(command, words) {
+  if (command === "eval") return [words.join(" ")];
+  const own = runnerOptions(RUNNER_OPTIONS[command], words);
+  if (own === null) return null;
+  const codes = own.options.filter(({ name }) => RUNNER_OPTIONS[command].code.includes(name));
+  if (command === "env") {
+    if (own.options.some(({ name }) => name === "C")) return null;
+    const split = codes.map(({ value, at }) => splitCode(value, words.slice(at + 1)));
+    return split.includes(null) ? null : split.flat();
+  }
+  if (command === "su" || command === "flock") {
+    // The older reading, a code letter anywhere in a group and any word on, read beside the grammar's, so no line it voided keeps the read.
+    const anywhere = optionValues(words, "c", command === "su" ? ["--command", "--session-command"] : ["--command"]);
+    if (anywhere === null) return null;
+    const code = [...codes.map(({ value }) => value), ...anywhere];
+    if (command === "su" && (code.length === 0 || words.some((word) => word === "-" || word === "--login" || /^-[^-]*l/.test(word)))) return null;
+    return code;
+  }
+  if (command === "watch") return fromEachStart(words);
+  if (command === "tmux") {
+    // Its command words: the first past its own options, and each after a word ending in `;`, which ends a command.
+    const named = [own.end, ...words.flatMap((word, i) => (i >= own.end && word.endsWith(";") ? [i + 1] : []))]
+      .filter((i) => i < words.length).map((i) => [i, tmuxPane(words[i])]);
+    if (words.some((word) => TMUX_ELSEWHERE.has(word)) || named.some(([, pane]) => pane === null || (pane && pane !== "new-session"))) return null;
+    const here = [...words.flatMap((word, i) => (TMUX_HERE.has(word) ? [i] : [])), ...named.flatMap(([i, pane]) => (pane ? [i] : []))];
+    if (here.length === 0) return codes.map(({ value }) => value);
+    const at = Math.min(...here);
+    return words.some((word) => /^-[^-]*c/.test(word)) ? null : fromEachStart(words.slice(at + 1));
+  }
+  return null;
 }
 
 /**
@@ -491,10 +748,16 @@ function runsFrom(words) {
  * folder's path, the folder's name or `SKILL.md`, as inline code such as
  * `python3 -c "open('<file>','w')"` does; or a shell's `-c` code, read as
  * a line of its own from every base, so `bash -lc 'rm -rf ..'` run under
- * the folder is caught.
+ * the folder is caught. The code a command in `CODE_RUNNERS` runs
+ * (`codeOf`) is read the same way, and where the gate cannot tell that
+ * code or the folder it runs from, the command may write.
  */
 function runsCode([name, ...words], bases, file, depth) {
   const command = basename(name);
+  if (CODE_RUNNERS.has(command)) {
+    const code = codeOf(command, words);
+    return code === null || code.some((line) => bases.some((base) => lineWrites(line, base, file, depth + 1)));
+  }
   if (!INTERPRETERS.has(command)) return false;
   const folder = file === null ? null : dirname(file);
   const parts = folder === null ? ["SKILL.md"] : [folder, basename(folder), "SKILL.md"];
@@ -515,18 +778,25 @@ function runsCode([name, ...words], bases, file, depth) {
  * runs code naming the file (`runsCode`), that evaluates arithmetic on a
  * value read at run time (`evaluatesArithmetic`), each tested from every
  * word that names such a command (`runsFrom`), or with a word that names the file
- * from any base or that the shell would expand. Past `MAX_DEPTH` shells deep
- * it fails closed.
+ * from any base or that the shell would expand, the word's text after each
+ * `=` tested as the word is, and the leading `NAME=value` settings the
+ * command was given too (`settings`). On a line whose moves the gate cannot
+ * count (`uncounted`), such a command voids when any of its words or
+ * settings is relative: neither absolute nor an option, unless it is nothing
+ * but a move (`pureMove`). Past
+ * `MAX_DEPTH` shells deep it fails closed.
  */
 function lineWrites(line, cwd, file, depth) {
   if (depth > MAX_DEPTH) return true;
-  const { commands, substituted, closed, heredoc } = shellCommands(line);
+  const { commands, substituted, settings, closed, heredoc, loops } = shellCommands(line);
   if (!closed) return true;
-  const { bases, reaches } = shellBases(commands, cwd, file);
+  const { bases, reaches, uncounted } = shellBases(commands, cwd, file, loops);
   const namesFromABase = (part) => bases.some((base) => namesFile(part, base, file));
   return commands.some((words, at) => !readsOnly(words, substituted[at]) && (reaches || substituted[at] || takesHiddenText(words, heredoc)
+    || (uncounted && !pureMove(words, settings[at]) && [...settings[at], ...words.slice(1)].some(relativeWord))
     || runsFrom(words).some((run) => runsCode(run, bases, file, depth) || evaluatesArithmetic(run))
-    || words.some((word) => EXPANDS.test(word) || [word, ...word.split(/[<>|&]+/)].some(namesFromABase))));
+    || [...settings[at], ...words].some((word) => withValues(word).some((part) => EXPANDS.test(part))
+      || [...new Set([...withValues(word), ...word.split(/[<>|&]+/)])].some(namesFromABase))));
 }
 
 /**
