@@ -1590,6 +1590,14 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ] as [string, string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
       [`2b-ii-a #4 zsh integer specials: ${what}, run from /tmp`, () => ({ before: [codexCommand(line, { cwd: "/tmp" })] })]),
     ["2b-ii-a #5 private: zsh's private -i y=x on a value read at run time, run from /tmp", () => ({ before: [codexCommand("read x < /tmp/pl; private -i y=x", { cwd: "/tmp" })] })],
+    ...([
+      ["an octal escape after % gives %d", "printf '%\\144' x"],
+      ["an octal escape gives the % of %d", "printf '\\045d' x"],
+      ["a hex escape after % gives %d", "printf '%\\x64' x"],
+      ["an octal escape gives an evaluated * precision, %.*s", "printf '%.\\052s' x y"],
+      ["over-void, accepted: an escape the reader cannot resolve", "printf 'a\\q%s' x"],
+    ] as [string, string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
+      [`2b-ii-a #6 escaped conversion: ${what}, on a value read at run time, run from /tmp`, () => ({ before: [codexCommand(`read x < /tmp/pl; ${line}`, { cwd: "/tmp" })] })]),
   ])("void: %s", (_what, make) => {
     expect(written(make)).toBe(true);
   });
@@ -1631,6 +1639,7 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["2b-i R1 #1 a pure move is exempt: evals whose code only moves, then pwd, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("eval 'cd ..'; builtin eval 'noglob cd ..'; pwd", { cwd: join(root, "a", "b", "c") })] })],
     ["2b-ii-a #4 zsh integer specials (a pin): an all-caps setting with a plain value, run from /tmp", () => ({ before: [codexCommand("NODE_ENV=production true", { cwd: "/tmp" })] })],
     ["2b-ii-a #4 zsh integer specials (a pin): an all-caps setting with a plain path list, run from /tmp", () => ({ before: [codexCommand("PATH=/usr/bin:/bin true", { cwd: "/tmp" })] })],
+    ["2b-ii-a #6 escaped conversion (a pin): known escapes around a %s format, run from /tmp", () => ({ before: [codexCommand("read x < /tmp/pl; printf '\\t%s\\n' x", { cwd: "/tmp" })] })],
   ])("not void: %s", (_what, make) => {
     expect(written(make)).toBe(false);
   });

@@ -530,6 +530,45 @@ const FORMATTERS = new Set(["printf", "print"]);
  * `j`, `z`, `t`), then its letter.
  */
 const NUMERIC_FORMAT = /%[-+ #0'*]*\d*(?:\.[\d*]*)?(?:hh?|ll?|[Lqjzt])?[diouxXeEfFgGaA]/;
+/** A backslash inside a conversion: `%`, then flags, width, precision or a length modifier, then `\`. */
+const ESCAPE_IN_CONVERSION = /%[-+ #0'*\d.]*(?:hh?|ll?|[Lqjzt])?\\/;
+/** A `*` width or precision inside a conversion, whose argument is evaluated as arithmetic. */
+const STAR_IN_CONVERSION = /%[-+ #0'\d.]*\*/;
+/** printf's one-character escapes, each with the character it gives. */
+const PRINTF_ESCAPES = { "\\": "\\", a: "\x07", b: "\b", e: "\x1b", f: "\f", n: "\n", r: "\r", t: "\t", v: "\v", '"': '"', "'": "'", "?": "?" };
+/** One printf escape after its backslash: octal (`\NNN`, `\0NNN`), hex (`\xHH`), Unicode (`\uHHHH`, `\UHHHHHHHH`) or one character. */
+const PRINTF_ESCAPE = /^(?:0[0-7]{0,3}|[0-7]{1,3}|x[0-9A-Fa-f]{1,2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|[\\abefnrtv"'?])/;
+
+/** A format with printf's escapes applied; null when it holds one the gate cannot resolve. */
+function unescaped(format) {
+  let text = "";
+  for (let i = 0; i < format.length; i += 1) {
+    if (format[i] !== "\\") {
+      text += format[i];
+      continue;
+    }
+    const escape = PRINTF_ESCAPE.exec(format.slice(i + 1))?.[0];
+    if (escape === undefined) return null;
+    const code = /^[0-7]/.test(escape) ? parseInt(escape, 8) : /^[xuU]/.test(escape) ? parseInt(escape.slice(1), 16) : null;
+    if (code !== null && code > 0x10ffff) return null;
+    text += code === null ? PRINTF_ESCAPES[escape] : String.fromCodePoint(code);
+    i += escape.length;
+  }
+  return text;
+}
+
+/**
+ * Whether a format may evaluate an argument as arithmetic: it holds a
+ * numeric conversion (`NUMERIC_FORMAT`), as typed or once printf's escapes
+ * are applied, as `%\144` gives `%d`; a `*` width or precision once they
+ * are applied (`%.\052s` gives `%.*s`); a backslash inside a conversion; or
+ * an escape the gate cannot resolve.
+ */
+function numericFormat(format) {
+  const text = unescaped(format);
+  return text === null || NUMERIC_FORMAT.test(format) || ESCAPE_IN_CONVERSION.test(format) || NUMERIC_FORMAT.test(text)
+    || STAR_IN_CONVERSION.test(text);
+}
 
 /**
  * The formats a `printf` or zsh's `print -f` may use, each with the index
@@ -560,13 +599,13 @@ function formatAt(command, words) {
 /**
  * Whether a command evaluates arithmetic on its words, as `let x`,
  * `typeset -i y=x` or `printf %d x` does: a `printf` or `print -f` whose
- * literal format holds a numeric conversion and has a word after it. A
- * format that expands voids anyway, through `EXPANDS`.
+ * literal format may evaluate an argument (`numericFormat`) and has a word
+ * after it. A format that expands voids anyway, through `EXPANDS`.
  */
 function evaluatesArithmetic([name, ...words]) {
   const command = basename(name);
   if (FORMATTERS.has(command)) {
-    return formatAt(command, words).some(([format, at]) => at + 1 < words.length && NUMERIC_FORMAT.test(format));
+    return formatAt(command, words).some(([format, at]) => at + 1 < words.length && numericFormat(format));
   }
   return ARITHMETIC.has(command) || (TYPESETS.has(command) && words.some((word) => /^-[A-Za-z]*[iEF]/.test(word)));
 }
