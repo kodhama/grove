@@ -223,8 +223,9 @@ const heredocCommands = (body) => {
  * unquoted `()`, a function definition or a heredoc operator it may
  * misread (`scan`); and `evaluates`, text no command holds that the shell
  * may evaluate at run time: dropped text holding a `$` or a backtick (a
- * `for` list, a `case` word, an array, an unquoted heredoc's body),
- * arithmetic (`$((`, `((`) or a `[[` test. A heredoc's body is
+ * `for` list, a `case` word, an array, an unquoted heredoc's body), an
+ * array word that starts with an unquoted `[`, a subscript evaluated as
+ * arithmetic (`a=([x]=1)`), arithmetic (`$((`, `((`) or a `[[` test. A heredoc's body is
  * read on its own, where it stood: an unquoted one's for the commands it
  * expands, any other's dropped; a `<<<` here-string is no heredoc. `held`
  * flags each command whose words held a `$(`, a backtick, a process
@@ -605,8 +606,10 @@ function scan(line, heredoc = false, nested = true) {
       push("substitution", true);
     } else if (frame.parens.at(-1) === "array" && char !== ")") {
       // An array's words, as in `a=(x y)`, are no commands, on any line.
+      // One that starts with an unquoted `[`, as in `a=([x]=1)`, is a
+      // subscript the shell evaluates as arithmetic.
+      evaluates ||= EVALUATED.test(char) || (wordStart && char === "[");
       wordStart = /\s/.test(char);
-      evaluates ||= EVALUATED.test(char);
     } else if (char === "(" && text[i - 1] === "=" && (i === 1 || /[\s;&|(]/.test(text[i - 2])) && frame.at !== null) {
       // zsh's `=(…)`, where a word starts, runs a command as `$(` does and
       // gives its output's file as the word, so it marks its command.

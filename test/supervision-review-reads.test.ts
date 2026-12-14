@@ -1569,6 +1569,13 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
       ["over-void, accepted: a delimiter holding a $ is unsure", (root: string) => `cat <<$X\nrm -rf ${root}/skills\n$X`],
     ] as [string, (root: string) => string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
       [`2b-ii-a #2 heredoc delimiter: ${what}, run in its root`, ({ root }) => ({ before: [codexCommand(line(root), { cwd: root })] })]),
+    ...([
+      ["an array setting's [x]= subscript", "read x < /tmp/pl; arr=([x]=1)"],
+      ["an appending array setting's [x]= subscript", "read x < /tmp/pl; arr+=([x]=1)"],
+      ["a typeset -a array's [x]= subscript", "read x < /tmp/pl; typeset -a arr=([x]=1)"],
+      ["a declare -A array's [k]= key, spaced", "read x < /tmp/pl; declare -A m=( [k]=v )"],
+    ] as [string, string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
+      [`2b-ii-a #3 array subscript: ${what} is arithmetic, run from /tmp`, () => ({ before: [codexCommand(line, { cwd: "/tmp" })] })]),
   ])("void: %s", (_what, make) => {
     expect(written(make)).toBe(true);
   });
