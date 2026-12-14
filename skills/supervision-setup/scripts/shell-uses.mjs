@@ -24,7 +24,8 @@
  *   anything else: neither runs the words around it, so they are dropped
  *   and nothing more is read up to the next separator. A command `env` runs
  *   is read too. Text is never a command: comments, `case` words and
- *   patterns, `for` lists, `[[` tests, arrays, arithmetic
+ *   patterns, `for` lists (zsh's short `for i (1 2) cmd` body is a
+ *   command), `[[` tests, arrays (a substitution in one runs), arithmetic
  *   and quoted heredoc bodies are dropped, an unquoted heredoc's body is
  *   read for the commands it expands, and quoted text stays inside its word,
  *   separators and all. A quoted or escaped space stays inside its word too, so
