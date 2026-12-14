@@ -142,9 +142,46 @@ const EMPTY_PARENS = /\([ \t]*\)/y;
 const DOUBLE_QUOTED_ESCAPES = new Set(["$", "`", '"', "\\", "\n"]);
 /**
  * A heredoc's operator, `<<` or `<<-` but never a here-string's `<<<`, and
- * its delimiter: bare, quoted or backslash-escaped.
+ * the blanks before its delimiter, which `delimiterAt` reads.
  */
-const HEREDOC = /(?<!<)<<(?!<)(-?)[ \t]*(\\?)(['"]?)([^\s'"\\;&|<>()]+)\3/g;
+const HEREDOC = /(?<!<)<<(?!<)(-?)[ \t]*/g;
+
+/**
+ * The delimiter word that starts at `at` on a heredoc operator's line, as
+ * the shell reads it: up to an unquoted blank or one of `;&|<>()`, with its
+ * quotes and backslashes removed, all of it, so `true"X"` is `trueX`,
+ * `'a'b` is `ab`, `\true` is `true` and `''` is empty. `quoted` says a
+ * part of it was quoted or escaped, which makes the body literal; `length`
+ * is how much of the line it takes. `sure` is false where the gate cannot
+ * read it with certainty: a quote the line does not close, a `$`, a
+ * backtick or a backslash at the line's end, or a leading `#`.
+ */
+function delimiterAt(text, at) {
+  let word = "";
+  let quoted = false;
+  let sure = text[at] !== "#";
+  let i = at;
+  for (; i < text.length && !/[\s;&|<>()]/.test(text[i]); i++) {
+    const char = text[i];
+    if (char === "'" || char === '"') {
+      const end = text.indexOf(char, i + 1);
+      if (end < 0) return { word, quoted: true, sure: false, length: text.length - at };
+      const inner = text.slice(i + 1, end);
+      if (char === '"' && /[$`\\]/.test(inner)) sure = false;
+      word += inner;
+      quoted = true;
+      i = end;
+    } else if (char === "\\") {
+      if (i + 1 >= text.length) sure = false;
+      else word += text[++i];
+      quoted = true;
+    } else {
+      if (char === "$" || char === "`") sure = false;
+      word += char;
+    }
+  }
+  return { word, quoted, sure, length: i - at };
+}
 
 /** Where an unquoted heredoc's body stood: its commands are read there. */
 const HEREDOC_MARK = "\uE000";
@@ -264,7 +301,11 @@ function commandTexts(line) {
  * A line with its heredocs taken out. Each operator's body follows the line
  * it sits on, the bodies in the operators' order, each up to the line that
  * is exactly its delimiter, or, after `<<-`, that line with its leading tabs
- * dropped. An unquoted heredoc's operator becomes a mark where its body's
+ * dropped. The delimiter is the whole word after the operator, its quotes
+ * and backslashes removed (`delimiterAt`); a word with any part quoted or
+ * escaped makes a quoted heredoc, and one the gate cannot read with
+ * certainty takes nothing out and makes the line `unsure`. An unquoted
+ * heredoc's operator becomes a mark where its body's
  * commands are read; any other's is dropped, and every body is. Where no
  * line is exactly the delimiter but one is once its blanks are trimmed,
  * bash runs the body to the end of the input, and fails inside a compound,
@@ -289,12 +330,21 @@ function readHeredocs(line) {
     let next = n + 1;
     const marks = [];
     for (const operator of text.matchAll(HEREDOC)) {
-      const [taken, dash, escaped, quoted, word] = operator;
+      const [blanks, dash] = operator;
+      const delimiter = delimiterAt(text, operator.index + blanks.length);
+      // A delimiter the gate cannot read leaves the line unread: it voids.
+      if (!delimiter.sure) {
+        unsure = true;
+        continue;
+      }
+      if (delimiter.length === 0) continue;
+      const { word, quoted } = delimiter;
+      const taken = text.slice(operator.index, operator.index + blanks.length + delimiter.length);
       const exact = lines.findIndex((body, k) => k >= next && (dash ? body.replace(/^\t+/, "") : body) === word);
       const end = exact < 0 ? lines.findIndex((body, k) => k >= next && body.trim() === word) : exact;
       if (end < 0) continue;
       unsure ||= exact < 0 || /[#'"`]/.test([...lines.slice(0, n), text.slice(0, operator.index)].join("\n"));
-      const runs = exact >= 0 && !escaped && !quoted;
+      const runs = exact >= 0 && !quoted;
       if (runs) bodies.push(lines.slice(next, end).join("\n"));
       // An escaped `\<<` starts no heredoc: its lines stay commands, and its body is read as one too.
       const operatorEscaped = /(?:^|[^\\])(?:\\\\)*\\$/.test(text.slice(0, operator.index));

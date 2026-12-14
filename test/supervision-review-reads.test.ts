@@ -1560,6 +1560,15 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ] as [string, string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
       [`2b-ii-a #1 array substitution: ${what}, run in its root`, ({ root }) => ({ before: [codexCommand(line, { cwd: root })] })]),
     ["2b-ii-a #1 array substitution: a <( ) in an array's words whose touch names the file, run from /tmp", ({ file }) => ({ before: [codexCommand(`a=(<(touch ${file})); cat /dev/null`, { cwd: "/tmp" })] })],
+    ...([
+      ["a partly quoted delimiter is the whole word: true\"X\" ends at trueX, so rm runs", (root: string) => `cat <<true"X"\ntrueX\nrm -rf ${root}/skills\ntrue`],
+      ["a partly quoted delimiter is the whole word: 'a'b ends at ab, so rm runs", (root: string) => `cat <<'a'b\nab\nrm -rf ${root}/skills\na`],
+      ["an escape inside the delimiter is the whole word: t\\rue ends at true, so rm runs", (root: string) => `cat <<t\\rue\ntrue\nrm -rf ${root}/skills\nt`],
+      ["an empty quoted delimiter ends at the first empty line, so rm runs", (root: string) => `cat <<''\n'\n\nrm -rf ${root}/skills\n#'`],
+      ["an escaped delimiter (a pin): \\true ends at true, so rm runs", (root: string) => `cat <<\\true\ntrue\nrm -rf ${root}/skills\ntrue`],
+      ["over-void, accepted: a delimiter holding a $ is unsure", (root: string) => `cat <<$X\nrm -rf ${root}/skills\n$X`],
+    ] as [string, (root: string) => string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
+      [`2b-ii-a #2 heredoc delimiter: ${what}, run in its root`, ({ root }) => ({ before: [codexCommand(line(root), { cwd: root })] })]),
   ])("void: %s", (_what, make) => {
     expect(written(make)).toBe(true);
   });
