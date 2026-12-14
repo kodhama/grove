@@ -474,8 +474,12 @@ const relativeWord = (word) => withValues(word).some((part) => part !== "" && !p
  * arithmetic but ksh's `test` does, voided as a fail-closed choice.
  */
 const ARITHMETIC = new Set(["let", "test", "[", "integer", "float", "shift", "return", "exit", "bye", "logout", "break", "continue", "repeat"]);
-/** Commands that type a variable: one given `-i`, `-E` or `-F` evaluates its values as arithmetic. */
-const TYPESETS = new Set(["typeset", "declare", "local", "export", "readonly"]);
+/**
+ * Commands that type a variable, zsh's `private` (from zsh/param/private,
+ * which takes typeset's options) among them: one given `-i`, `-E` or `-F`
+ * evaluates its values as arithmetic.
+ */
+const TYPESETS = new Set(["typeset", "declare", "local", "export", "readonly", "private"]);
 /**
  * zsh's integer parameters, whose assignment evaluates the value as
  * arithmetic, where a value read at run time can run code: the integers in

@@ -1589,6 +1589,7 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
       ["the fallback: an all-caps setting whose value is no plain literal", "FOO='x y'; true"],
     ] as [string, string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
       [`2b-ii-a #4 zsh integer specials: ${what}, run from /tmp`, () => ({ before: [codexCommand(line, { cwd: "/tmp" })] })]),
+    ["2b-ii-a #5 private: zsh's private -i y=x on a value read at run time, run from /tmp", () => ({ before: [codexCommand("read x < /tmp/pl; private -i y=x", { cwd: "/tmp" })] })],
   ])("void: %s", (_what, make) => {
     expect(written(make)).toBe(true);
   });
