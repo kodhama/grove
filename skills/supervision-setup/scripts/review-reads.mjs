@@ -476,6 +476,48 @@ const relativeWord = (word) => withValues(word).some((part) => part !== "" && !p
 const ARITHMETIC = new Set(["let", "test", "[", "integer", "float", "shift", "return", "exit", "bye", "logout", "break", "continue", "repeat"]);
 /** Commands that type a variable: one given `-i`, `-E` or `-F` evaluates its values as arithmetic. */
 const TYPESETS = new Set(["typeset", "declare", "local", "export", "readonly"]);
+/**
+ * zsh's integer parameters, whose assignment evaluates the value as
+ * arithmetic, where a value read at run time can run code: the integers in
+ * zsh's own table of special parameters (`params.c`), the three it makes
+ * integer at start (`MAILCHECK`, `KEYTIMEOUT`, `LISTMAX`), zsh/datetime's
+ * `EPOCHSECONDS`, zle's widget integers, and `PERIOD` and `TMOUT`, as a
+ * fail-closed choice. A module or a startup file's `typeset -i` can add
+ * more, so the list cannot be complete; `UNPLAIN_CAPS` is the fallback.
+ */
+const INTEGER_SPECIALS = [
+  "ERRNO", "GID", "EGID", "HISTSIZE", "RANDOM", "SAVEHIST", "SECONDS", "UID", "EUID", "TTYIDLE", "HISTCMD", "LINENO",
+  "PPID", "ZSH_SUBSHELL", "COLUMNS", "LINES", "ZLE_RPROMPT_INDENT", "SHLVL", "FUNCNEST", "OPTIND", "TRY_BLOCK_ERROR",
+  "TRY_BLOCK_INTERRUPT", "ARGC", "status", "MAILCHECK", "KEYTIMEOUT", "LISTMAX", "EPOCHSECONDS", "CURSOR", "MARK",
+  "BUFFERLINES", "HISTNO", "NUMERIC", "PENDING", "REGION_ACTIVE", "UNDO_CHANGE_NO", "UNDO_LIMIT_NO", "YANK_START",
+  "YANK_END", "YANK_ACTIVE", "KEYS_QUEUED_COUNT", "ZLE_RECURSIVE", "PERIOD", "TMOUT",
+];
+/**
+ * A word that names an integer special, alone or followed by `=`, `+=` or a
+ * subscript, after any option letters, as in `read SECONDS`, `SECONDS+=x`
+ * or `printf -vSECONDS`.
+ */
+const NAMES_INTEGER = new RegExp(`^(?:-[A-Za-z]*)?(?:${INTEGER_SPECIALS.join("|")})(?:\\+?=|\\[|$)`);
+/** A `NAME=value` or `NAME+=value` assignment word. */
+const ASSIGNMENT = /^[A-Za-z_]\w*\+?=/;
+/** An all-caps assignment whose value holds a character outside a plain literal path or string. */
+const UNPLAIN_CAPS = /^[A-Z][A-Z0-9_]*\+?=.*[^A-Za-z0-9_./:@,+=%-]/s;
+
+/**
+ * Whether a command may assign a zsh integer, evaluating its value as
+ * arithmetic: any word, its settings among them, that names a listed
+ * integer special (`NAMES_INTEGER`); or an assignment the fallback cannot
+ * clear (`UNPLAIN_CAPS`), among its settings, its leading assignment words
+ * (`SECONDS+=x` is read as a word, not a setting) and the words of a
+ * `TYPESETS` command in it.
+ */
+function assignsInteger(words, settings) {
+  const leading = words.findIndex((word) => !ASSIGNMENT.test(word));
+  const declared = runsFrom(words).filter(([name]) => TYPESETS.has(basename(name))).flatMap(([, ...rest]) => rest);
+  return [...settings, ...words].some((word) => NAMES_INTEGER.test(word))
+    || [...settings, ...words.slice(0, leading < 0 ? words.length : leading), ...declared].some((word) => UNPLAIN_CAPS.test(word));
+}
+
 /** Commands whose format can evaluate its arguments as arithmetic: `printf`, and zsh's `print -f`. */
 const FORMATTERS = new Set(["printf", "print"]);
 /**
@@ -772,7 +814,9 @@ function runsCode([name, ...words], bases, file, depth) {
  * closed: a line it cannot read whole (`shellCommands`'s `closed`); any
  * command whose words held a `$( )` or backtick substitution
  * (`substituted`), since its output becomes words the gate cannot see, so
- * `echo $(date)` voids too; or a command off the read-only list that
+ * `echo $(date)` voids too; any command, read-only or not, or setting with
+ * no command (`bare`) that may assign a zsh integer, whose value is
+ * evaluated as arithmetic (`assignsInteger`); or a command off the read-only list that
  * takes text the scan cannot see, that
  * runs on a line whose `cd` may reach the file's folder (`shellBases`), that
  * runs code naming the file (`runsCode`), that evaluates arithmetic on a
@@ -788,15 +832,15 @@ function runsCode([name, ...words], bases, file, depth) {
  */
 function lineWrites(line, cwd, file, depth) {
   if (depth > MAX_DEPTH) return true;
-  const { commands, substituted, settings, closed, heredoc, loops } = shellCommands(line);
-  if (!closed) return true;
+  const { commands, substituted, settings, bare, closed, heredoc, loops } = shellCommands(line);
+  if (!closed || assignsInteger([], bare)) return true;
   const { bases, reaches, uncounted } = shellBases(commands, cwd, file, loops);
   const namesFromABase = (part) => bases.some((base) => namesFile(part, base, file));
-  return commands.some((words, at) => !readsOnly(words, substituted[at]) && (reaches || substituted[at] || takesHiddenText(words, heredoc)
+  return commands.some((words, at) => assignsInteger(words, settings[at]) || (!readsOnly(words, substituted[at]) && (reaches || substituted[at] || takesHiddenText(words, heredoc)
     || (uncounted && !pureMove(words, settings[at]) && [...settings[at], ...words.slice(1)].some(relativeWord))
     || runsFrom(words).some((run) => runsCode(run, bases, file, depth) || evaluatesArithmetic(run))
     || [...settings[at], ...words].some((word) => withValues(word).some((part) => EXPANDS.test(part))
-      || [...new Set([...withValues(word), ...word.split(/[<>|&]+/)])].some(namesFromABase))));
+      || [...new Set([...withValues(word), ...word.split(/[<>|&]+/)])].some(namesFromABase)))));
 }
 
 /**

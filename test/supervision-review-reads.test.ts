@@ -1576,6 +1576,19 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
       ["a declare -A array's [k]= key, spaced", "read x < /tmp/pl; declare -A m=( [k]=v )"],
     ] as [string, string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
       [`2b-ii-a #3 array subscript: ${what} is arithmetic, run from /tmp`, () => ({ before: [codexCommand(line, { cwd: "/tmp" })] })]),
+    ...([
+      ["SECONDS=x, a setting with no command", "read x < /tmp/pl; SECONDS=x"],
+      ["RANDOM=x, a setting with no command", "read x < /tmp/pl; RANDOM=x"],
+      ["SECONDS=x before a command", "read x < /tmp/pl; SECONDS=x true"],
+      ["SECONDS=x before a read-only command", "read x < /tmp/pl; SECONDS=x cat /dev/null"],
+      ["SECONDS+=x, which the reader takes as a command word", "read x < /tmp/pl; SECONDS+=x"],
+      ["SECONDS+=x before a command", "read x < /tmp/pl; SECONDS+=x true"],
+      ["export LINES=x", "read x < /tmp/pl; export LINES=x"],
+      ["read into SECONDS", "read SECONDS < /tmp/pl"],
+      ["printf -v with SECONDS attached", "read x < /tmp/pl; printf -vSECONDS %s x"],
+      ["the fallback: an all-caps setting whose value is no plain literal", "FOO='x y'; true"],
+    ] as [string, string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
+      [`2b-ii-a #4 zsh integer specials: ${what}, run from /tmp`, () => ({ before: [codexCommand(line, { cwd: "/tmp" })] })]),
   ])("void: %s", (_what, make) => {
     expect(written(make)).toBe(true);
   });
@@ -1615,6 +1628,8 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["2b-i R1 #5 tmux (a pin): a command that makes no pane, run in its root", ({ root }) => ({ before: [codexCommand("tmux send-keys -t work 'cat /dev/null' Enter", { cwd: root })] })],
     ["2b-i R1 #3 tmux's own -c (a pin): code that only reads, run in its root", ({ root }) => ({ before: [codexCommand("tmux -vc 'cat /dev/null'", { cwd: root })] })],
     ["2b-i R1 #1 a pure move is exempt: evals whose code only moves, then pwd, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("eval 'cd ..'; builtin eval 'noglob cd ..'; pwd", { cwd: join(root, "a", "b", "c") })] })],
+    ["2b-ii-a #4 zsh integer specials (a pin): an all-caps setting with a plain value, run from /tmp", () => ({ before: [codexCommand("NODE_ENV=production true", { cwd: "/tmp" })] })],
+    ["2b-ii-a #4 zsh integer specials (a pin): an all-caps setting with a plain path list, run from /tmp", () => ({ before: [codexCommand("PATH=/usr/bin:/bin true", { cwd: "/tmp" })] })],
   ])("not void: %s", (_what, make) => {
     expect(written(make)).toBe(false);
   });

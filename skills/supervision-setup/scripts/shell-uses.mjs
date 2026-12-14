@@ -729,17 +729,22 @@ function shellWords(part) {
  * substitution's `<(` or `>(`, and zsh's `=(`, is lifted and marks its
  * command too: it gives a file, whose text the command may run as code.
  * `settings` holds, one list per command, the leading `NAME=value` settings
- * skipped before it, and `loops` says the line holds a `for`, `select`,
+ * skipped before it, `bare` the settings of a part that runs no command
+ * (`a=1; true` gives `a=1`), and `loops` says the line holds a `for`, `select`,
  * `while` or `until` loop. `commands` depends on neither `unsure` nor
  * `evaluates`.
  */
 export function shellCommands(line) {
   let evaluatedSetting = false;
+  const bare = [];
   const command = (words) => {
     const start = words.findIndex((word) => !SETTING.test(word));
     const settings = words.slice(0, start < 0 ? words.length : start);
     evaluatedSetting ||= settings.some((word) => EVALUATED.test(word));
-    if (start < 0) return [];
+    if (start < 0) {
+      bare.push(...settings);
+      return [];
+    }
     const [first, ...rest] = words.slice(start);
     const name = first.replace(/^\(+|\)+$/g, "");
     if (basename(name) !== "env") return [{ words: name ? [name, ...rest] : rest, settings }];
@@ -759,7 +764,7 @@ export function shellCommands(line) {
   const commands = read.map(({ words }) => words);
   const empty = commands.length === 0 && !/^(?:[ \t]*(?:#.*)?(?:\n|$))*$/.test(line);
   return {
-    commands, substituted: read.map(({ substituted }) => substituted), settings: read.map(({ settings }) => settings),
+    commands, substituted: read.map(({ substituted }) => substituted), settings: read.map(({ settings }) => settings), bare,
     closed: closed && !lost && !unsure && !evaluates && !evaluatedSetting && !empty, heredoc, loops,
   };
 }
