@@ -184,6 +184,43 @@ function delimiterAt(text, at) {
   return { word, quoted, sure, length: i - at };
 }
 
+/**
+ * The older reading of a heredoc's delimiter, kept beside `delimiterAt`'s
+ * so that no line it voided keeps the read: a bare word, or one wholly
+ * quoted or after one backslash, up to a blank, a quote, a backslash or one
+ * of `;&|<>()`, so that `'a'b` is `a` and `a\ b` is `a`. A word it cannot
+ * read takes nothing (`length` 0).
+ */
+const OLD_DELIMITER = /\\?(['"]?)([^\s'"\\;&|<>()]+)\1/y;
+function oldDelimiterAt(text, at) {
+  OLD_DELIMITER.lastIndex = at;
+  const match = OLD_DELIMITER.exec(text);
+  return match ? { word: match[2], quoted: match[0] !== match[2], sure: true, length: match[0].length } : { word: "", quoted: false, sure: true, length: 0 };
+}
+
+/**
+ * Whether the rest of a heredoc operator's line, after its delimiter, runs
+ * on to the next line: it leaves a quote open, or ends in a backslash
+ * outside single quotes. A `$'…'` quote's backslash escapes the next
+ * character, a quote too. A quote or backslash in a comment counts as
+ * well, an accepted over-void.
+ */
+function continues(text) {
+  let quote = "";
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (char === "\\" && quote !== "'") {
+      if (i + 1 >= text.length) return true;
+      i++;
+    } else if (quote === "" && char === "$" && text[i + 1] === "'") {
+      quote = "$'";
+      i++;
+    } else if (quote === "" && (char === "'" || char === '"')) quote = char;
+    else if (char === quote || (quote === "$'" && char === "'")) quote = "";
+  }
+  return quote !== "";
+}
+
 /** Where an unquoted heredoc's body stood: its commands are read there. */
 const HEREDOC_MARK = "\uE000";
 /** What marks text the shell may evaluate at run time: a `$` or a backtick. */
@@ -198,21 +235,26 @@ const EVALUATED = /[$`]/;
  * them. A `<<` in an unquoted body is text to the shell, not a heredoc, so a
  * body that holds one is also read again whole, with no heredoc taken out of
  * it, and the commands of both readings count: a `$(` behind a quoted
- * `<<'Y'` in it is found.
+ * `<<'Y'` in it is found. Where the older delimiter reading
+ * (`oldDelimiterAt`) takes its heredocs out otherwise, that reading counts
+ * too.
  */
 const heredocCommands = (body) => {
-  const read = (nested) => {
-    const { found, held, closed, lost, unsure, evaluates, heredoc } = scan(body, true, nested);
+  const read = (nested, legacy = false) => {
+    const { found, held, closed, lost, unsure, evaluates, heredoc } = scan(body, true, nested, legacy);
     return { commands: closed ? found.slice(1) : [], held: closed ? held.slice(1) : [], lost, unsure, evaluates: evaluates || EVALUATED.test(found[0]), heredoc };
   };
-  const first = read(true);
-  if (!first.heredoc) return first;
-  const whole = read(false);
-  return {
-    commands: [...first.commands, ...whole.commands], held: [...first.held, ...whole.held], lost: first.lost || whole.lost,
-    unsure: first.unsure || whole.unsure, evaluates: first.evaluates || whole.evaluates,
-  };
+  const readings = [read(true)];
+  if (!sameHeredocs(body)) readings.push(read(true, true));
+  if (readings.some(({ heredoc }) => heredoc)) readings.push(read(false));
+  return readings.reduce((one, other) => ({
+    commands: [...one.commands, ...other.commands], held: [...one.held, ...other.held], lost: one.lost || other.lost,
+    unsure: one.unsure || other.unsure, evaluates: one.evaluates || other.evaluates, heredoc: one.heredoc || other.heredoc,
+  }));
 };
+
+/** Whether the older delimiter reading (`oldDelimiterAt`) takes a line's heredocs out as `delimiterAt`'s does. */
+const sameHeredocs = (line) => !line.includes("<<") || JSON.stringify(readHeredocs(line)) === JSON.stringify(readHeredocs(line, true));
 
 /**
  * A shell line's commands as text, read left to right (`found`), and whether
@@ -296,9 +338,21 @@ const heredocCommands = (body) => {
  * `b` is read as a command, and the body's commands are missed when `b` is
  * called, though `unsure` marks every definition, so that `shellCommands`
  * gives the line as not closed.
+ *
+ * Where the older reading of a heredoc's delimiter (`oldDelimiterAt`) takes
+ * the line's heredocs out otherwise, the line is read that way too: both
+ * readings' commands count, and the line is closed only when both are, so
+ * no line the older reading voided keeps the read.
  */
 function commandTexts(line) {
-  return scan(line);
+  const read = scan(line);
+  if (sameHeredocs(line)) return read;
+  // The older delimiter reading, kept beside: the line voids when either reading voids, and both readings' commands count.
+  const old = scan(line, false, true, true);
+  return {
+    found: [...read.found, ...old.found], held: [...read.held, ...old.held], closed: read.closed && old.closed, lost: read.lost || old.lost,
+    heredoc: read.heredoc || old.heredoc, unsure: read.unsure || old.unsure, evaluates: read.evaluates || old.evaluates, loops: read.loops || old.loops,
+  };
 }
 
 /**
@@ -308,7 +362,10 @@ function commandTexts(line) {
  * dropped. The delimiter is the whole word after the operator, its quotes
  * and backslashes removed (`delimiterAt`); a word with any part quoted or
  * escaped makes a quoted heredoc, and one the gate cannot read with
- * certainty takes nothing out and makes the line `unsure`. An unquoted
+ * certainty takes nothing out and makes the line `unsure`, as does an
+ * operator line that runs on past its delimiter (`continues`). With
+ * `legacy`, the delimiter is read the older way (`oldDelimiterAt`), which
+ * `commandTexts` and `heredocCommands` read beside this one. An unquoted
  * heredoc's operator becomes a mark where its body's
  * commands are read; any other's is dropped, and every body is. Where no
  * line is exactly the delimiter but one is once its blanks are trimmed,
@@ -323,7 +380,7 @@ function commandTexts(line) {
  * in `cat \<<EOF`, starts no heredoc: its lines stay, read as commands,
  * and it is still read as above, its body too, so nothing is read less.
  */
-function readHeredocs(line) {
+function readHeredocs(line, legacy = false) {
   const lines = line.split("\n");
   const kept = [];
   const bodies = [];
@@ -335,9 +392,10 @@ function readHeredocs(line) {
     const marks = [];
     for (const operator of text.matchAll(HEREDOC)) {
       const [opener, dash] = operator;
-      const delimiter = delimiterAt(text, operator.index + opener.length);
-      // A delimiter the gate cannot read leaves the line unread: it voids.
-      if (!delimiter.sure) {
+      const delimiter = (legacy ? oldDelimiterAt : delimiterAt)(text, operator.index + opener.length);
+      // A delimiter the gate cannot read, or an operator line that runs on
+      // to the next, leaves the line unread: it voids.
+      if (!delimiter.sure || (delimiter.length > 0 && continues(text.slice(operator.index + opener.length + delimiter.length)))) {
         unsure = true;
         continue;
       }
@@ -372,13 +430,14 @@ function readHeredocs(line) {
  * held a `$(` or backtick substitution, a process substitution or zsh's
  * `=(`, and `loops`. A heredoc's body is scanned as a line that
  * starts inside a double quote no `"` closes, and with `nested` false, as
- * one more reading of such a body, no heredoc is taken out. `unsure` says the line, or a
+ * one more reading of such a body, no heredoc is taken out; with `legacy`
+ * true, the older delimiter reading takes them out. `unsure` says the line, or a
  * heredoc body in it, holds a heredoc operator `readHeredocs` is unsure of,
  * or an unquoted `()` or a function definition, which this scan does not
  * always read as zsh does.
  */
-function scan(line, heredoc = false, nested = true) {
-  const { text, bodies, fed, unsure: unsureHeredoc } = nested ? readHeredocs(line) : { text: line, bodies: [], fed: false, unsure: false };
+function scan(line, heredoc = false, nested = true, legacy = false) {
+  const { text, bodies, fed, unsure: unsureHeredoc } = nested ? readHeredocs(line, legacy) : { text: line, bodies: [], fed: false, unsure: false };
   const found = [""];
   // Whether each command's words held a `$(` or backtick substitution, which
   // the scan lifts out as a command of its own: its output becomes words; or
