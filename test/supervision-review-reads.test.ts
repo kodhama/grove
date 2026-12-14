@@ -1619,6 +1619,14 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
       ["a cd with a 2> redirect (a pin: two operands)", "for i in 1 2 3; do cd ..; done; cd . 2>x"],
     ] as [string, string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
       [`2b-ii-a #8c uncounted moves: ${what}, run in <root>/a/b/c`, ({ root }) => ({ before: [codexCommand(line, { cwd: join(root, "a", "b", "c") })] })]),
+    ...([
+      ["curl -o with the file attached", ({ file }) => `curl -o${file} x`],
+      ["sort -o with the file attached", ({ file }) => `sort -o${file} f`],
+      ["cp -t with the folder attached", ({ dir }) => `cp -t${dir} x`],
+      ["sort -uo, a value after a grouped flag", ({ file }) => `sort -uo${file} f`],
+      ["cp -rt, a value after a grouped flag", ({ dir }) => `cp -rt${dir} x`],
+    ] as [string, (paths: ReturnType<typeof skillFolder>) => string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
+      [`2b-ii-a #9 attached short option: ${what}, run from /tmp`, (paths) => ({ before: [codexCommand(line(paths), { cwd: "/tmp" })] })]),
   ])("void: %s", (_what, make) => {
     expect(written(make)).toBe(true);
   });
@@ -1661,6 +1669,8 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["2b-ii-a #4 zsh integer specials (a pin): an all-caps setting with a plain value, run from /tmp", () => ({ before: [codexCommand("NODE_ENV=production true", { cwd: "/tmp" })] })],
     ["2b-ii-a #4 zsh integer specials (a pin): an all-caps setting with a plain path list, run from /tmp", () => ({ before: [codexCommand("PATH=/usr/bin:/bin true", { cwd: "/tmp" })] })],
     ["2b-ii-a #6 escaped conversion (a pin): known escapes around a %s format, run from /tmp", () => ({ before: [codexCommand("read x < /tmp/pl; printf '\\t%s\\n' x", { cwd: "/tmp" })] })],
+    ["2b-ii-a #9 attached short option (a pin): sort -o with an unrelated absolute path attached, run from /tmp", () => ({ before: [codexCommand("sort -o/tmp/out f", { cwd: "/tmp" })] })],
+    ["2b-ii-a #9 attached short option (a pin): cp -t with an absolute folder elsewhere holding the skill's name, run from /tmp", () => ({ before: [codexCommand("cp -t/tmp/skills/ce-code-review/x /tmp/y", { cwd: "/tmp" })] })],
   ])("not void: %s", (_what, make) => {
     expect(written(make)).toBe(false);
   });

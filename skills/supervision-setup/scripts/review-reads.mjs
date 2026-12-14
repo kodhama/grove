@@ -339,8 +339,20 @@ function readsOnly([name, ...words], substituted = false) {
   return READ_ONLY.has(name) || (name === "sed" && sedPrints(rest));
 }
 
-/** A word, and its text after each `=` in it, as a `key=value`, `--option=value` or `NAME=value` word gives a path. */
-const withValues = (word) => [word, ...[...word.matchAll(/=/g)].map(({ index }) => word.slice(index + 1))];
+/**
+ * A word, its text after each `=` in it, as a `key=value`, `--option=value`
+ * or `NAME=value` word gives a path, and, for a word of short options, the
+ * text after each letter of its leading run of letters, where getopt may
+ * start an attached value, after grouped flags too: `-o/abs` gives `/abs`,
+ * `-uo/abs` gives `o/abs` and `/abs`. `-n5` gives `5`, an accepted over-void.
+ */
+const withValues = (word) => {
+  const attached = [];
+  if (/^-[A-Za-z]./s.test(word)) {
+    for (let k = 2; k < word.length && /[A-Za-z]/.test(word[k - 1]); k += 1) attached.push(word.slice(k));
+  }
+  return [word, ...[...word.matchAll(/=/g)].map(({ index }) => word.slice(index + 1)), ...attached];
+};
 
 /** A redirect word: `<`, `>`, `2>`, `&>`, `<<<` and the like, with its target attached or not. */
 const REDIRECT = /^(?:\d*|&)[<>]/;
@@ -874,7 +886,8 @@ function runsCode([name, ...words], bases, file, depth) {
  * value read at run time (`evaluatesArithmetic`), each tested from every
  * word that names such a command (`runsFrom`), or with a word that names the file
  * from any base or that the shell would expand, the word's text after each
- * `=` tested as the word is, and the leading `NAME=value` settings the
+ * `=` and a short option's attached value tested as the word is
+ * (`withValues`), and the leading `NAME=value` settings the
  * command was given too (`settings`). On a line whose moves the gate cannot
  * count (`uncounted`), such a command voids when any of its words or
  * settings is relative: neither absolute nor an option, unless it is nothing
