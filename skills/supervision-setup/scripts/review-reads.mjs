@@ -905,8 +905,10 @@ function lineWrites(line, cwd, file, depth) {
     // A code runner given a quoted empty word: its options cannot be read as the runner reads them.
     || runsFrom(words).some((run) => (blank[at] && CODE_RUNNERS.has(basename(run[0])))
       || runsCode(run, bases, file, depth) || evaluatesArithmetic(run))
-    || [...settings[at], ...words].some((word) => withValues(word).some((part) => EXPANDS.test(part))
-      || [...new Set([...withValues(word), ...word.split(/[<>|&]+/)])].some(namesFromABase)))));
+    || [...settings[at], ...words].some((word) => {
+      const parts = withValues(word);
+      return parts.some((part) => EXPANDS.test(part)) || [...new Set([...parts, ...word.split(/[<>|&]+/)])].some(namesFromABase);
+    }))));
 }
 
 /**

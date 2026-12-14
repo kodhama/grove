@@ -142,8 +142,8 @@ const EMPTY_PARENS = /\([ \t]*\)/y;
 /** What a backslash escapes inside double quotes; before anything else it stays. */
 const DOUBLE_QUOTED_ESCAPES = new Set(["$", "`", '"', "\\", "\n"]);
 /**
- * A heredoc's operator, `<<` or `<<-` but never a here-string's `<<<`, and
- * the blanks before its delimiter, which `delimiterAt` reads.
+ * A heredoc's operator, `<<` or `<<-` but never a here-string's `<<<`, with
+ * the blanks after it, up to the delimiter `delimiterAt` reads.
  */
 const HEREDOC = /(?<!<)<<(?!<)(-?)[ \t]*/g;
 
@@ -334,8 +334,8 @@ function readHeredocs(line) {
     let next = n + 1;
     const marks = [];
     for (const operator of text.matchAll(HEREDOC)) {
-      const [blanks, dash] = operator;
-      const delimiter = delimiterAt(text, operator.index + blanks.length);
+      const [opener, dash] = operator;
+      const delimiter = delimiterAt(text, operator.index + opener.length);
       // A delimiter the gate cannot read leaves the line unread: it voids.
       if (!delimiter.sure) {
         unsure = true;
@@ -343,7 +343,7 @@ function readHeredocs(line) {
       }
       if (delimiter.length === 0) continue;
       const { word, quoted } = delimiter;
-      const taken = text.slice(operator.index, operator.index + blanks.length + delimiter.length);
+      const taken = text.slice(operator.index, operator.index + opener.length + delimiter.length);
       const exact = lines.findIndex((body, k) => k >= next && (dash ? body.replace(/^\t+/, "") : body) === word);
       const end = exact < 0 ? lines.findIndex((body, k) => k >= next && body.trim() === word) : exact;
       if (end < 0) continue;
