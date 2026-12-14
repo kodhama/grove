@@ -730,7 +730,9 @@ function shellWords(part) {
  * command too: it gives a file, whose text the command may run as code.
  * `settings` holds, one list per command, the leading `NAME=value` settings
  * skipped before it, `bare` the settings of a part that runs no command
- * (`a=1; true` gives `a=1`), and `loops` says the line holds a `for`, `select`,
+ * (`a=1; true` gives `a=1`), `blank`, one flag per command, true when its
+ * part held a quoted empty word (`''`), which `commands` leaves out though
+ * the shell keeps it as a word, and `loops` says the line holds a `for`, `select`,
  * `while` or `until` loop. `commands` depends on neither `unsure` nor
  * `evaluates`.
  */
@@ -756,15 +758,19 @@ export function shellCommands(line) {
   };
   const { found, held, closed, lost, heredoc, unsure, evaluates, loops } = commandTexts(line);
   const read = found.flatMap((part, at) => {
-    const named = command(shellWords(part).filter(Boolean)).filter(({ words }) => words.length > 0);
+    const all = shellWords(part);
+    // A quoted empty word (`''`) is a word to the shell, but `commands` leaves it out: `blank` says it was there.
+    const blank = all.includes("");
+    const named = command(all.filter(Boolean)).filter(({ words }) => words.length > 0);
     // A part with no command left but a substitution runs its output as one (`$(cat f)`): keep it, empty and flagged.
     return (named.length > 0 ? named : held[at] === true ? [{ words: [], settings: [] }] : [])
-      .map(({ words, settings }) => ({ words, settings, substituted: held[at] === true }));
+      .map(({ words, settings }) => ({ words, settings, substituted: held[at] === true, blank }));
   });
   const commands = read.map(({ words }) => words);
   const empty = commands.length === 0 && !/^(?:[ \t]*(?:#.*)?(?:\n|$))*$/.test(line);
   return {
     commands, substituted: read.map(({ substituted }) => substituted), settings: read.map(({ settings }) => settings), bare,
+    blank: read.map(({ blank }) => blank),
     closed: closed && !lost && !unsure && !evaluates && !evaluatedSetting && !empty, heredoc, loops,
   };
 }

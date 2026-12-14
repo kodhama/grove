@@ -440,10 +440,13 @@ const MOVE_PREFIXES = new Set(["builtin", "command", "noglob"]);
 /** A command's words past its leading `MOVE_PREFIXES` words. */
 const pastPrefixes = (words) => words.slice(Math.max(0, words.findIndex((word) => !MOVE_PREFIXES.has(word))));
 
-/** Whether a command is nothing but a move: `MOVE_PREFIXES` words, then the move, then at most its one operand. */
+/**
+ * Whether a command is nothing but a move: `MOVE_PREFIXES` words, then the
+ * move, then at most its one operand, which holds no redirect (`cd .>x`).
+ */
 function onlyMoves(words) {
   const [move, ...operands] = pastPrefixes(words);
-  return move !== undefined && isMove(move) && operands.length <= 1;
+  return move !== undefined && isMove(move) && operands.length <= 1 && !operands.some((word) => /[<>]/.test(word));
 }
 
 /**
@@ -773,9 +776,10 @@ function optionValues(words, short, longs) {
  * The code `env` runs for a `-S` string and the words after it, joined.
  * Null when the string holds a backslash or a `$`: env splits it by its own
  * escapes (`\_`, `\t`, `\c`, `${VAR}` and others), which the gate does
- * not apply.
+ * not apply; and when its first word starts with `-`, since env reads it
+ * as its own option (`-C ..`, `--chdir=..`), which the gate does not.
  */
-const splitCode = (value, after) => (/[\\$]/.test(value) ? null : [[value, ...after].join(" ")]);
+const splitCode = (value, after) => (/[\\$]/.test(value) || /^\s*-/.test(value) ? null : [[value, ...after].join(" ")]);
 
 /** Each run of a command's words from a word that is no option, joined by spaces: one is the command, wherever options end. */
 const fromEachStart = (words) => words.flatMap((word, i) => (word.startsWith("-") ? [] : [words.slice(i).join(" ")]));
@@ -791,7 +795,7 @@ const fromEachStart = (words) => words.flatMap((word, i) => (word.startsWith("-"
  * own `-c` code, a command word read as tmux reads it (`tmuxPane`). Null
  * when the gate cannot tell what code it runs, or from
  * where: options the grammar cannot read with certainty, a value missing, an
- * `env` string with an escape, `su` with no code (it runs a shell on its
+ * `env` string with an escape or whose first word is an option, `su` with no code (it runs a shell on its
  * input) or as a login (`-`, `-l`, `--login`: from the user's home),
  * `env -C` or `--chdir`, a `-c` with tmux's `new-session`, a tmux command
  * word that starts several pane-making commands, and the tmux commands that
@@ -864,7 +868,9 @@ function runsCode([name, ...words], bases, file, depth) {
  * evaluated as arithmetic (`assignsInteger`); or a command off the read-only list that
  * takes text the scan cannot see, that
  * runs on a line whose `cd` may reach the file's folder (`shellBases`), that
- * runs code naming the file (`runsCode`), that evaluates arithmetic on a
+ * runs code naming the file (`runsCode`), that is a code runner on a part
+ * holding a quoted empty word (`blank`), whose options the gate cannot read
+ * as the runner does, that evaluates arithmetic on a
  * value read at run time (`evaluatesArithmetic`), each tested from every
  * word that names such a command (`runsFrom`), or with a word that names the file
  * from any base or that the shell would expand, the word's text after each
@@ -877,13 +883,15 @@ function runsCode([name, ...words], bases, file, depth) {
  */
 function lineWrites(line, cwd, file, depth) {
   if (depth > MAX_DEPTH) return true;
-  const { commands, substituted, settings, bare, closed, heredoc, loops } = shellCommands(line);
+  const { commands, substituted, settings, bare, blank, closed, heredoc, loops } = shellCommands(line);
   if (!closed || assignsInteger([], bare)) return true;
   const { bases, reaches, uncounted } = shellBases(commands, cwd, file, loops);
   const namesFromABase = (part) => bases.some((base) => namesFile(part, base, file));
   return commands.some((words, at) => assignsInteger(words, settings[at]) || (!readsOnly(words, substituted[at]) && (reaches || substituted[at] || takesHiddenText(words, heredoc)
     || (uncounted && !pureMove(words, settings[at]) && [...settings[at], ...words.slice(1)].some(relativeWord))
-    || runsFrom(words).some((run) => runsCode(run, bases, file, depth) || evaluatesArithmetic(run))
+    // A code runner given a quoted empty word: its options cannot be read as the runner reads them.
+    || runsFrom(words).some((run) => (blank[at] && CODE_RUNNERS.has(basename(run[0])))
+      || runsCode(run, bases, file, depth) || evaluatesArithmetic(run))
     || [...settings[at], ...words].some((word) => withValues(word).some((part) => EXPANDS.test(part))
       || [...new Set([...withValues(word), ...word.split(/[<>|&]+/)])].some(namesFromABase)))));
 }

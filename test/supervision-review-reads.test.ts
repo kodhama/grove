@@ -1603,6 +1603,22 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
       ["-f %s, then -f %d", "print -f %s -f %d x"],
     ] as [string, string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
       [`2b-ii-a #7 print -f last wins: ${what}, on a value read at run time, run from /tmp`, () => ({ before: [codexCommand(`read x < /tmp/pl; ${line}`, { cwd: "/tmp" })] })]),
+    ...([
+      ["an env -S string that starts with -C", "env -S '-C .. rm -rf ../skills'"],
+      ["an env --split-string= string that starts with --chdir=", "env '--split-string=--chdir=.. rm -rf ../skills'"],
+    ] as [string, string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
+      [`2b-ii-a #8a env split string options: ${what}, run in <root>/work/sub`, ({ root }) => ({ before: [codexCommand(line, { cwd: join(root, "work", "sub") })] })]),
+    ...([
+      ["env -a given an empty word, then -S", "env -a '' -S 'rm -rf skills'"],
+      ["tmux -T given an empty word, then new-s", "tmux -T '' new-s 'rm -rf skills'"],
+    ] as [string, string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
+      [`2b-ii-a #8b empty quoted word: ${what}, run in its root`, ({ root }) => ({ before: [codexCommand(line, { cwd: root })] })]),
+    ...([
+      ["a cd with an attached redirect is not a pure move", "for i in 1 2 3; do cd ..; done; cd .>x"],
+      ["a cd with a redirect before its operand (a pin: two operands)", "for i in 1 2 3; do cd ..; done; cd >x ."],
+      ["a cd with a 2> redirect (a pin: two operands)", "for i in 1 2 3; do cd ..; done; cd . 2>x"],
+    ] as [string, string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
+      [`2b-ii-a #8c uncounted moves: ${what}, run in <root>/a/b/c`, ({ root }) => ({ before: [codexCommand(line, { cwd: join(root, "a", "b", "c") })] })]),
   ])("void: %s", (_what, make) => {
     expect(written(make)).toBe(true);
   });
