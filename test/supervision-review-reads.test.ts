@@ -1598,6 +1598,11 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
       ["over-void, accepted: an escape the reader cannot resolve", "printf 'a\\q%s' x"],
     ] as [string, string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
       [`2b-ii-a #6 escaped conversion: ${what}, on a value read at run time, run from /tmp`, () => ({ before: [codexCommand(`read x < /tmp/pl; ${line}`, { cwd: "/tmp" })] })]),
+    ...([
+      ["an attached -fabc, then -f %d", "print -fabc -f %d x"],
+      ["-f %s, then -f %d", "print -f %s -f %d x"],
+    ] as [string, string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
+      [`2b-ii-a #7 print -f last wins: ${what}, on a value read at run time, run from /tmp`, () => ({ before: [codexCommand(`read x < /tmp/pl; ${line}`, { cwd: "/tmp" })] })]),
   ])("void: %s", (_what, make) => {
     expect(written(make)).toBe(true);
   });

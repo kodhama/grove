@@ -576,14 +576,16 @@ function numericFormat(format) {
  * word past `-v <name>` and `--`, and each option word before it is one
  * too, since zsh takes an option it does not know as the format, as in
  * `printf -%d x`. `print`'s is the word after `-f`, or the text attached
- * to it, as in `print -f%d x` or `print -rf%d x`.
+ * to it, as in `print -f%d x` or `print -rf%d x`; zsh uses the last `-f`,
+ * so every `-f` word gives one, as in `print -f %s -f %d x`.
  */
 function formatAt(command, words) {
   if (command === "print") {
-    const flag = words.findIndex((word) => /^-[A-Za-z]*f/.test(word));
-    if (flag < 0) return [];
-    const attached = words[flag].slice(words[flag].indexOf("f") + 1);
-    return attached === "" ? [[words[flag + 1] ?? "", flag + 1]] : [[attached, flag]];
+    return words.flatMap((word, flag) => {
+      if (!/^-[A-Za-z]*f/.test(word)) return [];
+      const attached = word.slice(word.indexOf("f") + 1);
+      return attached === "" ? [[words[flag + 1] ?? "", flag + 1]] : [[attached, flag]];
+    });
   }
   let at = 0;
   while (at < words.length && words[at].startsWith("-")) {
