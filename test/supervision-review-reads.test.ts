@@ -1551,6 +1551,15 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
       ["evals that move, then a writer with a cd word", "eval 'cd ..'; eval 'cd ..'; eval 'cd ..'; rm -rf skills cd ."],
     ] as [string, string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
       [`2b-i R1 #1 only a pure move is exempt: ${what}, run in <root>/a/b/c`, ({ root }) => ({ before: [codexCommand(line, { cwd: join(root, "a", "b", "c") })] })]),
+    ...([
+      ["a <( ) in an array's words runs its commands", "a=(<(rm -rf skills)); true"],
+      ["a >( ) in an array's words runs its commands", "a=(>(rm -rf skills)); true"],
+      ["a =( ) starting a declared array's word runs its commands", "local a=(=(rm -rf skills)); true"],
+      ["a $( ) in an array's words (a pin: already lifted)", "a=($(rm -rf skills)); true"],
+      ["a backtick in an array's words (a pin: already lifted)", "a=(`rm -rf skills`); true"],
+    ] as [string, string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
+      [`2b-ii-a #1 array substitution: ${what}, run in its root`, ({ root }) => ({ before: [codexCommand(line, { cwd: root })] })]),
+    ["2b-ii-a #1 array substitution: a <( ) in an array's words whose touch names the file, run from /tmp", ({ file }) => ({ before: [codexCommand(`a=(<(touch ${file})); cat /dev/null`, { cwd: "/tmp" })] })],
   ])("void: %s", (_what, make) => {
     expect(written(make)).toBe(true);
   });

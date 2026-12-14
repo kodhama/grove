@@ -226,7 +226,9 @@ const heredocCommands = (body) => {
  * `;;&` to their `)`, where its body starts a command, and an `esac`
  * closes it where a pattern or a command can start. A pattern's `)` and `|`
  * neither close a `$(` nor split a command, and an extglob's `(` and `)`
- * inside it pair up. An array's words, as in `a=(x y)`, are no commands. A
+ * inside it pair up. An array's words, as in `a=(x y)`, are no commands,
+ * though a `$(`, backtick, `<(` or `>(` among them, or a `=(` that starts
+ * one of them, opens a command as anywhere else. A
  * backslash-newline outside single quotes is dropped,
  * joining the lines, a `#` that starts a word outside quotes runs a comment
  * to the newline, and an unclosed quote runs to the end. A command comes
@@ -546,6 +548,11 @@ function scan(line, heredoc = false, nested = true) {
         openCase.state = "body";
         next();
       }
+    } else if (frame.parens.at(-1) === "array" && char === "(" && frame.at !== null
+      && (/[<>]/.test(text[i - 1]) || (text[i - 1] === "=" && /[\s(]/.test(text[i - 2] ?? "")))) {
+      // A `<(` or `>(` among an array's words, or a `=(` that starts one of
+      // them, runs a command as `$(` does, and marks its command as it does.
+      push("substitution", true);
     } else if (frame.parens.at(-1) === "array" && char !== ")") {
       // An array's words, as in `a=(x y)`, are no commands, on any line.
       wordStart = /\s/.test(char);
