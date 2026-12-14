@@ -1627,6 +1627,11 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
       ["cp -rt, a value after a grouped flag", ({ dir }) => `cp -rt${dir} x`],
     ] as [string, (paths: ReturnType<typeof skillFolder>) => string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
       [`2b-ii-a #9 attached short option: ${what}, run from /tmp`, (paths) => ({ before: [codexCommand(line(paths), { cwd: "/tmp" })] })]),
+    ["2b-ii-a #10 zsh short for: the body after the list is a command, rm -rf skills run in its root", ({ root }) => ({ before: [codexCommand("true; for i (1) rm -rf skills", { cwd: root })] })],
+    ["2b-ii-a #10 zsh short for (a pin: a line with no other command already voids), run in its root", ({ root }) => ({ before: [codexCommand("for i (1) rm -rf skills", { cwd: root })] })],
+    ["2b-ii-a #10 zsh short for: a body's cd .. is an uncounted move, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("for i (1 2 3) cd ..; rm -rf skills", { cwd: join(root, "a", "b", "c") })] })],
+    ["2b-ii-a #10 zsh short for: select's short form too, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("true; select i (1 2 3) cd ..; rm -rf skills", { cwd: join(root, "a", "b", "c") })] })],
+    ["2b-ii-a #10 zsh short for (a pin: arithmetic already voids): a C-style for, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("for ((i=0;i<3;i++)) cd ..; rm -rf skills", { cwd: join(root, "a", "b", "c") })] })],
   ])("void: %s", (_what, make) => {
     expect(written(make)).toBe(true);
   });

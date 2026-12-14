@@ -259,7 +259,9 @@ const heredocCommands = (body) => {
  * as before. `fi`,
  * `done`, `}`, a subshell's `)` and an arithmetic command's `))` end a
  * compound command, and the redirects after them belong to no command. So
- * does a `for` or `select` up to its `do`, and a `[[` test up to its `]]`. A `case` and its word belong to
+ * does a `for` or `select` up to its `do`, or in zsh's short form with no
+ * `in`, up to the close of its `(` list, where the body starts a command
+ * (`for i (1 2) cmd`), and a `[[` test up to its `]]`. A `case` and its word belong to
  * no command either; its patterns run from its `in` or a `;;`, `;&` or
  * `;;&` to their `)`, where its body starts a command, and an `esac`
  * closes it where a pattern or a command can start. A pattern's `)` and `|`
@@ -396,8 +398,12 @@ function scan(line, heredoc = false, nested = true) {
   // the next word, `skip` that the text up to the next separator belongs to
   // no command, `arithmetic` that a `((` there opens arithmetic, as after a
   // `for`.
+  // `loopHead` says the frame is in a `for` or `select` header that has
+  // seen no `in`, where zsh's short form takes a `(` list (at paren depth
+  // `headDepth`) whose close starts the body.
   const frameOf = (kind, at, quoted) => ({
     kind, at, quoted, parens: [], braces: 0, cases: [], command: true, skip: false, arithmetic: false, test: false,
+    loopHead: false, headDepth: 0,
   });
   const frames = [frameOf(heredoc ? "heredoc" : "line", 0, false)];
   let quote = heredoc ? '"' : "";
@@ -418,7 +424,7 @@ function scan(line, heredoc = false, nested = true) {
       frame.at = found.push("") - 1;
       held[frame.at] = false;
     }
-    Object.assign(frame, { command: true, skip: false, arithmetic: false, test: false });
+    Object.assign(frame, { command: true, skip: false, arithmetic: false, test: false, loopHead: false });
     wordStart = true;
   };
   // A compound command ends: what follows up to a separator is no command.
@@ -483,6 +489,8 @@ function scan(line, heredoc = false, nested = true) {
       Object.assign(openCase, { state: "pattern", patternStart: true });
       return 2;
     }
+    // A header's `in` starts a word list: no short-form `(` list follows.
+    if (frame.loopHead && wordAt(i, "in")) frame.loopHead = false;
     if (!frame.command) return 0;
     const prefix = COMMAND_PREFIXES.find((word) => wordAt(i, word)) ?? matchAt(TIME, i);
     loops ||= prefix === "while" || prefix === "until";
@@ -509,7 +517,7 @@ function scan(line, heredoc = false, nested = true) {
     if (loop) {
       loops = true;
       ended(frame);
-      frame.arithmetic = true;
+      Object.assign(frame, { arithmetic: true, loopHead: true, headDepth: frame.parens.length });
       return loop.length;
     }
     const definition = matchAt(FUNCTION, i);
@@ -635,15 +643,20 @@ function scan(line, heredoc = false, nested = true) {
     } else if (char === "(") {
       unsure ||= matchAt(EMPTY_PARENS, i) !== undefined;
       const subshell = wordStart && frame.command && frame.at !== null;
-      frame.parens.push(subshell ? "subshell" : text[i - 1] === "=" ? "array" : "word");
+      // zsh's short `for i (1 2) cmd`: the header's `(` list, whose close starts the body.
+      const list = !subshell && wordStart && frame.loopHead && frame.parens.length === frame.headDepth;
+      frame.parens.push(subshell ? "subshell" : list ? "list" : text[i - 1] === "=" ? "array" : "word");
+      if (list) frame.loopHead = false;
       if (!subshell) add(char);
       frame.command = subshell;
       wordStart = true;
     } else if (char === ")" && frame.parens.length > 0) {
-      if (frame.parens.pop() === "subshell") {
+      const closing = frame.parens.pop();
+      if (closing === "subshell") {
         next();
         ended(frame);
-      } else add(char);
+      } else if (closing === "list") next();
+      else add(char);
       wordStart = true;
     } else if (char === ")" && frames.length > 1 && frame.kind !== "backtick") {
       pop();
