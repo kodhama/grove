@@ -339,17 +339,23 @@ function readsOnly([name, ...words], substituted = false) {
   return READ_ONLY.has(name) || (name === "sed" && sedPrints(rest));
 }
 
+/** A character a short option can be, as tools take them: a letter, a digit (`curl -4`, `-0`) or `#` (`curl -#`). */
+const OPTION_CHAR = /[A-Za-z0-9#]/;
+
 /**
  * A word, its text after each `=` in it, as a `key=value`, `--option=value`
  * or `NAME=value` word gives a path, and, for a word of short options, the
- * text after each letter of its leading run of letters, where getopt may
- * start an attached value, after grouped flags too: `-o/abs` gives `/abs`,
- * `-uo/abs` gives `o/abs` and `/abs`. `-n5` gives `5`, an accepted over-void.
+ * text after each character of its leading run of option characters
+ * (`OPTION_CHAR`), where getopt may start an attached value, after grouped
+ * flags too: `-o/abs` gives `/abs`, `-uo/abs` gives `o/abs` and `/abs`,
+ * `-4o/abs` gives `o/abs` and `/abs`. `-n5` gives `5`, an accepted
+ * over-void. A `/`, `=`, `.` or quote ends the run, so an absolute path's
+ * tail is never tested as relative.
  */
 const withValues = (word) => {
   const attached = [];
-  if (/^-[A-Za-z]./s.test(word)) {
-    for (let k = 2; k < word.length && /[A-Za-z]/.test(word[k - 1]); k += 1) attached.push(word.slice(k));
+  if (/^-[A-Za-z0-9#]./s.test(word)) {
+    for (let k = 2; k < word.length && OPTION_CHAR.test(word[k - 1]); k += 1) attached.push(word.slice(k));
   }
   return [word, ...[...word.matchAll(/=/g)].map(({ index }) => word.slice(index + 1)), ...attached];
 };

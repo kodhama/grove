@@ -1650,6 +1650,11 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
       ["cp -t with the folder attached", ({ dir }) => `cp -t${dir} x`],
       ["sort -uo, a value after a grouped flag", ({ file }) => `sort -uo${file} f`],
       ["cp -rt, a value after a grouped flag", ({ dir }) => `cp -rt${dir} x`],
+      ["R1 #9 curl -4o, a value after a digit flag", ({ file }) => `curl -4o${file} https://x`],
+      ["R1 #9 curl -#o, a value after the # flag", ({ file }) => `curl -#o${file} https://x`],
+      ["R1 #9 curl -s4o, a value after a letter and a digit flag", ({ file }) => `curl -s4o${file} https://x`],
+      ["R1 #9 curl -0o, a value after the 0 flag", ({ file }) => `curl -0o${file} https://x`],
+      ["R1 #9 wget -4O, a value after a digit flag", ({ file }) => `wget -4O${file} https://x`],
     ] as [string, (paths: ReturnType<typeof skillFolder>) => string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
       [`2b-ii-a #9 attached short option: ${what}, run from /tmp`, (paths) => ({ before: [codexCommand(line(paths), { cwd: "/tmp" })] })]),
     ["2b-ii-a #10 zsh short for: the body after the list is a command, rm -rf skills run in its root", ({ root }) => ({ before: [codexCommand("true; for i (1) rm -rf skills", { cwd: root })] })],
