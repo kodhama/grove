@@ -499,10 +499,13 @@ also have surrounding quotes.
   commands, as `$( )` there does, and an array word that starts with `[`
   (`arr=([x]=1)`) is a subscript evaluated as arithmetic, so it voids, an
   accepted over-void for an associative key. Assigning a zsh integer
-  parameter evaluates its value as arithmetic, so any word naming one of
+  parameter evaluates its value as arithmetic, so any word assigning one of
   zsh's integer specials (`SECONDS`, `RANDOM`, `LINES` and the others in its
-  own table, with `=`, `+=` or a subscript, or alone, as in
-  `read SECONDS`) voids, `echo SECONDS` too, an accepted over-void; since
+  own table, with `=`, `+=` or a subscript) voids, and so does its bare name
+  where a command assigns by name: any word after `read`, `vared`, a
+  `typeset`-family command or another builtin that sets a named parameter,
+  `printf`'s or `print`'s `-v` name, `getopts`' name and `foreach`'s
+  variable, as in `read SECONDS`; `git status` and `echo SECONDS` do not; since
   modules and startup files can add integers, an all-caps setting whose
   value is no plain literal path or string voids as well (`FOO='x y'`). In
   zsh's short `for i (1 2 3) cmd` (and `select`), the body after the list
@@ -719,7 +722,9 @@ lets a consuming repo name the commit it pins by its version.
   `typeset -i FOO` from a startup file, `read x < f; FOO=x` runs what `x`
   holds; the all-caps fallback voids only a value with other characters
   than a plain literal's. So does an integer special set by a `for` header
-  (`for SECONDS in x`), whose variable is read as no word.
+  (`for SECONDS in x`), whose variable is read as no word, or given by bare
+  name to a command that sets a named parameter but is not on the gate's
+  list.
 - **Code in a zsh glob qualifier, or in a body after a compound command,
   keeps the read.** `a=(*(e:'…':))` and a `for` list's `*(e:'…':)` run
   code the scan drops with the array or the list, and

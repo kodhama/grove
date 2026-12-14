@@ -512,11 +512,61 @@ const INTEGER_SPECIALS = [
   "YANK_END", "YANK_ACTIVE", "KEYS_QUEUED_COUNT", "ZLE_RECURSIVE", "PERIOD", "TMOUT",
 ];
 /**
- * A word that names an integer special, alone or followed by `=`, `+=` or a
- * subscript, after any option letters, as in `read SECONDS`, `SECONDS+=x`
- * or `printf -vSECONDS`.
+ * A word that assigns an integer special: its name followed by `=`, `+=` or
+ * a subscript, after any option letters, as in `SECONDS+=x` or
+ * `export LINES=x`.
+ */
+const ASSIGNS_INTEGER = new RegExp(`^(?:-[A-Za-z]*)?(?:${INTEGER_SPECIALS.join("|")})(?:\\+?=|\\[)`);
+/**
+ * A word that names an integer special, alone or in an assigning form,
+ * after any option letters, as in `read SECONDS` or `printf -vSECONDS`.
  */
 const NAMES_INTEGER = new RegExp(`^(?:-[A-Za-z]*)?(?:${INTEGER_SPECIALS.join("|")})(?:\\+?=|\\[|$)`);
+/**
+ * Commands that assign a parameter named by one of their words, and whose
+ * words the gate tests whole, since which word is a name it cannot always
+ * tell: `read`, zsh's `vared`, `getln`, `set` (`set -A`), the
+ * `TYPESETS` and zsh's `integer`, `float` and `nameref`, bash's `mapfile`,
+ * `readarray`, `wait` (`wait -p`) and `coproc`, and zsh's module builtins
+ * that take a name to set: `zparseopts`, `zstyle`, `zformat`,
+ * `zregexparse`, `strftime`, `zstat` and `stat`, `sysread`, `syswrite`,
+ * `sysopen`, `zsystem`, `zselect`, `zpty`, `pcre_match`, `zcurses`, `ztie`,
+ * `zgdbmpath`, `zgetattr`, `zlistattr` and the completion builtins.
+ */
+const NAME_ASSIGNERS = new Set([
+  "read", "vared", "getln", "set", ...TYPESETS, "integer", "float", "nameref", "mapfile", "readarray", "wait", "coproc",
+  "zparseopts", "zstyle", "zformat", "zregexparse", "strftime", "zstat", "stat", "sysread", "syswrite", "sysopen",
+  "zsystem", "zselect", "zpty", "pcre_match", "zcurses", "ztie", "zgdbmpath", "zgetattr", "zlistattr", "compadd",
+  "comparguments", "compdescribe", "compfiles", "compquote", "comptags", "compvalues",
+]);
+
+/**
+ * The words a command may assign to by name, each tested by bare name
+ * (`NAMES_INTEGER`), from every word that names a command that assigns so,
+ * wherever it sits, as `runsFrom` finds a run: every word after a
+ * `NAME_ASSIGNERS` command, and a `zparseopts` spec's text after a `=`
+ * (`f:=arr`); a `printf`'s or `print`'s option words and the word after a
+ * `-v` (`printf -v x`, `print -rv x`); `getopts`' option words and its first
+ * two other words, its name among them; and `foreach`'s words before its
+ * `(` list, or all of them when it has none.
+ */
+function assignedNames(words) {
+  return words.flatMap((word, i) => {
+    const command = basename(word);
+    const rest = words.slice(i + 1);
+    if (command === "zparseopts") return rest.flatMap((part) => part.split("="));
+    if (NAME_ASSIGNERS.has(command)) return rest;
+    if (FORMATTERS.has(command)) {
+      return rest.flatMap((part, at) => !part.startsWith("-") ? [] : /^-[A-Za-z]*v$/.test(part) ? [part, rest[at + 1] ?? ""] : [part]);
+    }
+    if (command === "getopts") return [...rest.filter((part) => part.startsWith("-")), ...rest.filter((part) => !part.startsWith("-")).slice(0, 2)];
+    if (command === "foreach") {
+      const list = rest.findIndex((part) => part.startsWith("("));
+      return list < 0 ? rest : rest.slice(0, list);
+    }
+    return [];
+  });
+}
 /** A `NAME=value` or `NAME+=value` assignment word. */
 const ASSIGNMENT = /^[A-Za-z_]\w*\+?=/;
 /** An all-caps assignment whose value holds a character outside a plain literal path or string. */
@@ -524,16 +574,19 @@ const UNPLAIN_CAPS = /^[A-Z][A-Z0-9_]*\+?=.*[^A-Za-z0-9_./:@,+=%-]/s;
 
 /**
  * Whether a command may assign a zsh integer, evaluating its value as
- * arithmetic: any word, its settings among them, that names a listed
- * integer special (`NAMES_INTEGER`); or an assignment the fallback cannot
- * clear (`UNPLAIN_CAPS`), among its settings, its leading assignment words
- * (`SECONDS+=x` is read as a word, not a setting) and the words of a
- * `TYPESETS` command in it.
+ * arithmetic: any word, its settings among them, that assigns a listed
+ * integer special (`ASSIGNS_INTEGER`); a word a command assigns to by name
+ * (`assignedNames`) that names one, alone too (`NAMES_INTEGER`), so
+ * `read SECONDS` voids while `git status` and `echo SECONDS` do not; or an
+ * assignment the fallback cannot clear (`UNPLAIN_CAPS`), among its
+ * settings, its leading assignment words (`SECONDS+=x` is read as a word,
+ * not a setting) and the words of a `TYPESETS` command in it.
  */
 function assignsInteger(words, settings) {
   const leading = words.findIndex((word) => !ASSIGNMENT.test(word));
   const declared = runsFrom(words).filter(([name]) => TYPESETS.has(basename(name))).flatMap(([, ...rest]) => rest);
-  return [...settings, ...words].some((word) => NAMES_INTEGER.test(word))
+  return [...settings, ...words].some((word) => ASSIGNS_INTEGER.test(word))
+    || assignedNames(words).some((word) => NAMES_INTEGER.test(word))
     || [...settings, ...words.slice(0, leading < 0 ? words.length : leading), ...declared].some((word) => UNPLAIN_CAPS.test(word));
 }
 
