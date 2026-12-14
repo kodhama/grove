@@ -1631,6 +1631,9 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ...([
       ["an env -S string that starts with -C", "env -S '-C .. rm -rf ../skills'"],
       ["an env --split-string= string that starts with --chdir=", "env '--split-string=--chdir=.. rm -rf ../skills'"],
+      ["R1 #8a an env -S string whose first word is a double-quoted -C", "env -S '\"-C\" .. rm -rf ../skills'"],
+      ["R1 #8a an env -S string whose first word is a single-quoted -C", "env -S \"'-C' .. rm -rf ../skills\""],
+      ["R1 #8a an env --split-string= string whose first word is a quoted --chdir=", "env '--split-string=\"--chdir=..\" rm -rf ../skills'"],
     ] as [string, string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
       [`2b-ii-a #8a env split string options: ${what}, run in <root>/work/sub`, ({ root }) => ({ before: [codexCommand(line, { cwd: join(root, "work", "sub") })] })]),
     ...([

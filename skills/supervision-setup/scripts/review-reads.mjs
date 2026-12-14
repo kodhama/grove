@@ -849,10 +849,11 @@ function optionValues(words, short, longs) {
  * The code `env` runs for a `-S` string and the words after it, joined.
  * Null when the string holds a backslash or a `$`: env splits it by its own
  * escapes (`\_`, `\t`, `\c`, `${VAR}` and others), which the gate does
- * not apply; and when its first word starts with `-`, since env reads it
- * as its own option (`-C ..`, `--chdir=..`), which the gate does not.
+ * not apply; and when its first word, after optional quotes, starts with
+ * `-`, since env reads it as its own option (`-C ..`, `"--chdir=.."`),
+ * which the gate does not.
  */
-const splitCode = (value, after) => (/[\\$]/.test(value) || /^\s*-/.test(value) ? null : [[value, ...after].join(" ")]);
+const splitCode = (value, after) => (/[\\$]/.test(value) || /^[\s'"]*-/.test(value) ? null : [[value, ...after].join(" ")]);
 
 /** Each run of a command's words from a word that is no option, joined by spaces: one is the command, wherever options end. */
 const fromEachStart = (words) => words.flatMap((word, i) => (word.startsWith("-") ? [] : [words.slice(i).join(" ")]));
