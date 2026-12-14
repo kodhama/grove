@@ -424,20 +424,20 @@ also have surrounding quotes.
   void as a line of its own, up to three shells deep; a command that
   evaluates arithmetic, which can run code from a value read at run time:
   `let`, `integer`, `float`, zsh's `shift`, `return`, `exit`, `bye`,
-  `logout`, `break`, `continue` and `repeat`, a `typeset`, `declare`,
-  `local`, `export`, `readonly` or zsh's `private` given `-i`, `-E` or
-  `-F`, or a `printf` or
+  `logout`, `break`, `continue` and `repeat`, `test` and `[` (a
+  fail-closed choice that voids more than runs: bash's and zsh's `test` and
+  `[` do not evaluate an operand as arithmetic, while ksh's do), a
+  `typeset`, `declare`, `local`, `export`, `readonly` or zsh's `private`
+  given `-i`, `-E` or `-F`, or a `printf` or
   zsh's `print -f` whose literal format holds a numeric conversion such as
   `%d`, or `%ld` with a length modifier, with a word after it, a format
   attached to `-f` (`print -rf%d x`) or given to zsh's `printf` as an option
   it does not know (`printf -%d x`) included, and every `-f` of a `print`,
-  since zsh uses the last; a format counts as numeric once printf's escapes
-  are applied too (`%\144` is `%d`), as does one with a `*` width or
-  precision so applied (`%.\052s`), a backslash inside a conversion, or an
-  escape the gate cannot resolve, an accepted over-void; while a format that expands
-  voids anyway, and `test` and `[` as a fail-closed choice that voids more
-  than runs, since bash's and zsh's `test` and `[` do not evaluate an
-  operand as arithmetic, while ksh's do; a command the gate cannot
+  since zsh uses the last, a format counting as numeric once printf's
+  escapes are applied too (`%\144` is `%d`), as does one with a `*` width
+  or precision so applied (`%.\052s`), a backslash inside a conversion, or
+  an escape the gate cannot resolve, an accepted over-void, while a format
+  that expands voids anyway; a command the gate cannot
   read, such as one with an unquoted `()`, a function definition or a heredoc
   it is unsure of, or on a line with text the shell may evaluate that no
   command holds: a `$` or a backtick in a `for` list, a `case` word, an
@@ -462,7 +462,8 @@ also have surrounding quotes.
   name may be shortened (`new-sess`, `split-w`), and one that starts several
   pane-making commands voids; an `env -S` string holding a backslash or a
   `$` voids, since env applies its own escapes, and so does one whose first
-  word starts with `-`, which env reads as its own option (`-C ..`); a
+  word, after optional quotes, starts with `-`, which env reads as its own
+  option (`-C ..`, `"-C" ..`); a
   runner on a command holding a quoted empty word (`''`) voids, since the
   word shifts its options, an accepted over-void. Where the gate cannot tell
   that code or the folder it runs from, the command voids too: `su` with no
@@ -473,9 +474,11 @@ also have surrounding quotes.
   move the shell too, and `echo cd x` adds a folder, an accepted
   over-void. A word holding `=` is also tested by its text after each `=`,
   so `dd of=<path>` and `--output=<path>` name their path, a word of short
-  options by its text after each letter of its leading letters, so
-  `curl -o<path>`, `cp -t<dir>` and `sort -uo<path>` name theirs (`-n5` is
-  tested as `5`, an accepted over-void), and so are the
+  options by its text after each character of its leading run of option
+  characters (letters, digits and `#`, ended by a `/`, `=`, `.` or quote),
+  so `curl -o<path>`, `curl -4o<path>`, `curl -#o<path>`, `cp -t<dir>` and
+  `sort -uo<path>` name theirs (`-n5` is tested as `5`, an accepted
+  over-void), and so are the
   leading `NAME=value` settings of a command that is not read-only
   (`F=<path> python3 -c …`). A move the gate cannot count, on a line with
   a `for`, `select`, `while`, `until`, `repeat` or `foreach` loop, or in
@@ -486,7 +489,9 @@ also have surrounding quotes.
   so `cd .>x` is not), or an `eval`
   whose code is only such moves, so `rm -rf cd skills` after the loop voids
   too. A writer whose words are only options and absolute paths keeps the
-  read (`touch /abs`, `cp --target-directory=/abs /abs`), but a `key=value`
+  read (`touch /abs`, `cp --target-directory=/abs /abs`); in `rm -rf /abs`
+  the grouped flags' tail `f` is still tested as a relative path, an
+  accepted over-void; but a `key=value`
   word or a leading setting voids even when its value is absolute
   (`of=/abs`, `F=/abs`), since its text before the `=` is a relative
   word. An escaped `\<<`
@@ -494,7 +499,11 @@ also have surrounding quotes.
   `$( )` behind it is read, and zsh's `=( )` runs its commands. A heredoc's
   delimiter is its whole word, quotes and backslashes removed (`true"X"` is
   `trueX`, `'a'b` is `ab`), any quoted part making the body literal, and
-  one the gate cannot read (an unclosed quote, a `$`, a backtick) voids. A
+  one the gate cannot read (an unclosed quote, a `$`, a backtick) voids.
+  The older reading of a delimiter (a bare word, or one wholly quoted, so
+  `'a'b` is `a`) is kept beside it, and the line voids when either reading
+  does; an operator line that runs on past its delimiter, by a trailing
+  backslash or an open quote, voids too. A
   `<(`, `>(` or word-starting `=(` inside an array's words runs its
   commands, as `$( )` there does, and an array word that starts with `[`
   (`arr=([x]=1)`) is a subscript evaluated as arithmetic, so it voids, an
@@ -503,13 +512,16 @@ also have surrounding quotes.
   zsh's integer specials (`SECONDS`, `RANDOM`, `LINES` and the others in its
   own table, with `=`, `+=` or a subscript) voids, and so does its bare name
   where a command assigns by name: any word after `read`, `vared`, a
-  `typeset`-family command or another builtin that sets a named parameter,
+  `typeset`-family command or another builtin on the gate's list that sets
+  a named parameter,
   `printf`'s or `print`'s `-v` name, `getopts`' name and `foreach`'s
   variable, as in `read SECONDS`; `git status` and `echo SECONDS` do not; since
   modules and startup files can add integers, an all-caps setting whose
   value is no plain literal path or string voids as well (`FOO='x y'`). In
   zsh's short `for i (1 2 3) cmd` (and `select`), the body after the list
-  is read as a command, and the line counts as a loop. A skill may be
+  is read as a command, and the line counts as a loop; the list voids the
+  line, as does zsh's `foreach` with its list, since a glob qualifier in it
+  can run code. A skill may be
   read in chunks, so once a Codex call fails so,
   every Codex call before it in its thread that read the same skill file
   does too; a call whose skill file is unknown (a relative read with no
@@ -717,17 +729,25 @@ lets a consuming repo name the commit it pins by its version.
   from any folder when it names the skill's file by absolute path, and from
   a folder above the skill's, such as the one above `skills`, when it names
   it relatively.
-- **An integer the special list does not hold, given a bare name, keeps the
-  read.** Assigning an integer evaluates its value as arithmetic, so with
+- **An integer assigned where the gate does not see it keeps the read: an
+  unlisted integer given a bare name, a special set by a `for` or `select`
+  header, or a special given to an assigner off the gate's list.**
+  Assigning an integer evaluates its value as arithmetic, so with
   `typeset -i FOO` from a startup file, `read x < f; FOO=x` runs what `x`
   holds; the all-caps fallback voids only a value with other characters
-  than a plain literal's. So does an integer special set by a `for` header
-  (`for SECONDS in x`), whose variable is read as no word, or given by bare
-  name to a command that sets a named parameter but is not on the gate's
-  list.
-- **Code in a zsh glob qualifier, or in a body after a compound command,
-  keeps the read.** `a=(*(e:'…':))` and a `for` list's `*(e:'…':)` run
-  code the scan drops with the array or the list, and
+  than a plain literal's. So does an integer special set by a `for` or
+  `select` header (`for SECONDS in x`), whose variable is read as no word,
+  or given by bare name to a command that sets a named parameter but is
+  not on the gate's list.
+- **The all-caps fallback leaves an arithmetic-operator value and lowercase
+  integer names open.** Its plain-literal characters include `+`, `=`, `%`
+  and `-`, and it tests only all-caps names, so `read x < f; FOO=x+0`, or a
+  lowercase integer declared outside the special list, keeps the read.
+- **Code in a zsh glob qualifier in any word, or in a body after a compound
+  command (`always`, or `if (…) { … }`), keeps the read.** A glob
+  qualifier's code runs from any word, `ls *(e:'…':)`, `a=(*(e:'…':))` and
+  a `for … in` list's among them, where the scan drops it or a read-only
+  command keeps it, and
   `{ …; } always { … }` and `if (true) { … }` run a body the scan reads as
   no command.
 - **A shell's `-c` re-parse voids more than it runs.** It also reads the

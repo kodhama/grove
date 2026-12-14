@@ -15,7 +15,7 @@ base: 4e512f4 (version bump over main 6c85814)
 - **#1 Array-position substitution (`shell-uses.mjs` `scan`).** Before the array branch swallows it, a `<(`/`>(`, or a `=(` that starts an array word, pushes a `lifted` substitution, so its text is scanned as commands and its command is `substituted`. `$(` and backticks already open before the array branch: pin rows only.
 - **#2 Heredoc delimiter, read whole (`readHeredocs`, `HEREDOC`).** The regex finds only the operator; a reader takes the word after it to unquoted blank or `;&|<>()`, removing quotes and backslashes (`true"X"` is `trueX`, `'a'b` is `ab`, `\true` is `true`, `''` is empty: its body ends at the first empty line). Any quote or backslash makes the body literal. An unclosed quote, a `$`, a backtick, a backslash-newline or a leading `#` is unsure: `unsure`, so the line voids.
 - **#3 Array-subscript settings.** The scan drops an array's words before `review-reads.mjs` sees them, so the flag lives in `scan`'s array branch: an array word starting with an unquoted `[` sets `evaluates` (as an array's `$` already does), and the line voids, as `x[i]=1` does through `EXPANDS`. Covers `arr=(…)`, `arr+=(…)` and declaration forms.
-- **#4 E1, integer specials (`review-reads.mjs` `lineWrites`).** Source: zsh `Src/params.c` (`special_params` integers; `MAILCHECK`, `KEYTIMEOUT`, `LISTMAX` made integer at start), zsh/datetime's `EPOCHSECONDS`, zle's widget integers, plus the ruling's `PERIOD`, `TMOUT`. The list cannot be complete (modules, a startup file's `typeset -i`), so the fallback is taken too: an all-caps `NAME=value` or `NAME+=value` whose value holds a character outside `[A-Za-z0-9_./:@,+=%-]` voids. Tested on leading settings, a part's settings with no command (`shellCommands` returns them as `bare`), and any word that is a listed name, alone or followed by `=`, `+=` or `[`, after any leading `-<letters>` (`read SECONDS`, `SECONDS+=x`, `export LINES=x`, `printf -vSECONDS`). Residue: an unlisted integer assigned a bare name (`FOO=x`) keeps the read; voiding every all-caps setting holding a letter is the maintainer's call.
+- **#4 E1, integer specials (`review-reads.mjs` `lineWrites`).** Source: zsh `Src/params.c` (`special_params` integers; `MAILCHECK`, `KEYTIMEOUT`, `LISTMAX` made integer at start), zsh/datetime's `EPOCHSECONDS`, zle's widget integers, plus the ruling's `PERIOD`, `TMOUT`. The list cannot be complete (modules, a startup file's `typeset -i`), so the fallback is taken too: an all-caps `NAME=value` or `NAME+=value` whose value holds a character outside `[A-Za-z0-9_./:@,+=%-]` voids. Tested, as narrowed at b727307, on: any word or setting that assigns a listed name, followed by `=`, `+=` or `[`, after any leading `-<letters>` (`SECONDS+=x`, `export LINES=x`, `printf -vSECONDS`), a part's settings with no command (`shellCommands` returns them as `bare`) among them; a listed name alone only in a word a command assigns by name (any word after `read`, `vared`, a `typeset`-family command or another builtin on the gate's list that sets a named parameter, `printf`'s or `print`'s `-v` name, `getopts`' name, `foreach`'s variable, a `zparseopts` spec's array), so `read SECONDS` voids and `echo SECONDS` and `git status` do not; and the fallback over settings, leading assignment words and a typeset's words. Residue: an unlisted integer assigned a bare name (`FOO=x`) keeps the read, and so does a listed name given by bare name to an assigner off the gate's list; voiding every all-caps setting holding a letter is the maintainer's call.
 - **#5 `private`.** `TYPESETS` gains it, so `runsFrom` and the `-i`/`-E`/`-F` test reach it.
 - **#6 Escaped conversions (`evaluatesArithmetic`).** A format also counts as numeric when, after printf's escapes are applied (`\NNN`, `\0NNN`, `\xHH`, `\uHHHH`, `\UHHHHHHHH`, `\\`, `\a`…`\v`, `\e`), it matches `NUMERIC_FORMAT` or holds a `*` inside a conversion (an evaluated width or precision); when a backslash falls inside a conversion (`%`, flags, width, precision, then `\`); or when it holds an escape the reader cannot resolve.
 - **#7 `print -f` last-wins (`formatAt`).** Every `-…f` word gives a format, attached or the next word; each is tested.
@@ -43,12 +43,37 @@ Each red-first row is run and recorded failing before its fix; a row that alread
 
 ## Docs (one `docs:` commit)
 
-- **README** write-guard text: one or two sentences per rule above, naming the over-voids (`-n5`, `echo SECONDS`, an all-caps setting with a blank, a runner given `''`, an array word starting with `[`).
+- **README** write-guard text: one or two sentences per rule above, naming the over-voids (`-n5`, an all-caps setting with a blank, a runner given `''`, an array word starting with `[`).
 - **Known gaps:** remove the attached-short-option and zsh-short-`for` bullets; add short residue bullets: an integer special assigned by a `for` header, and an unlisted integer assigned a bare name.
 
 ## Routed (review round 0, not built here)
 
 For the lead: zsh glob qualifiers that run code inside dropped text (`a=(*(e:'…':))`, a `for` list's `*(e:'…':)`), and bodies after a compound close (`{ …; } always { … }`, `if (true) { … }`). Each is a new fail-open class outside this slice's ruling; a Known-gaps bullet names them.
+
+## Review round 1
+
+Each fix is fail-closed against main `6c85814`: on no line does the head void less than main.
+
+| Finding | Fix | Commit |
+| --- | --- | --- |
+| P1: #2 voids less than main, since its whole-word delimiter can end later than main's (`<<'a'b` with an `a` line), take a blank (`'a b'`, `a\ b`), be empty (`""`) or quote the body (`E"O"F`) | Main's delimiter reading is kept beside the new one: both readings' commands count, and the line voids when either does. An operator line that runs on past its delimiter, by a trailing backslash or an open quote, voids too, a root that predates main. Rows for `delimiterAt`'s unsure branches (a leading `#`, a trailing backslash, a backtick) | d020bda |
+| P2: #10 voids less than main, since a line made only of a short `for` or `select` voided there (no commands) and now reads its body | The short list voids its line, and its body is still scanned; zsh's `foreach` with a `(` list voids too | d2a47b8 |
+| P2: #9 misses non-letter flags in a group (`curl -4o`, `-#o`, `-s4o`, `-0o`, `wget -4O`) | The leading run takes letters, digits and `#`; a `/`, `=`, `.` or quote still ends it | 6ce166e |
+| P2: #8(a) misses a quoted first word (`env -S '"-C" ..'`) | A split string whose first word, after optional quotes, starts with `-` voids | c9f3236 |
+| Rows: the `UNPLAIN_CAPS` fallback over a typeset's words and leading assignment words; `STAR_IN_CONVERSION` and `ESCAPE_IN_CONVERSION` each deciding alone; "pin" labels on #4 rows that were red at main | Tests only | b15e960 |
+| Docs: this plan and the README | Docs only | the `docs:` commit after b15e960 |
+
+## Routed (review round 1, not built here)
+
+To b2b-ii-b or the lead:
+
+- a 20000-word line throws a `RangeError` (it fails closed; availability only);
+- whitespace delimiters (`\f`, U+00A0);
+- `for i do cmd; done`;
+- zsh's brace-form `case` body;
+- the `UNPLAIN_CAPS` fallback leaves an arithmetic-operator value (`read x < f; FOO=x+0`) and lowercase integer names open, so an integer declared outside the special list keeps the read. Its code close goes to b2b-ii-b and must be closed or named before b3 (the lead's ruling); voiding wider is for the maintainer. A README Known-gaps bullet names it;
+- the `\UFFFFFFFF` guard row;
+- file size, and the third `=(` copy.
 
 ## Verification
 
@@ -56,6 +81,6 @@ For the lead: zsh glob qualifiers that run code inside dropped text (`a=(*(e:'�
 
 ## Void rate (hand-back)
 
-**2b-ii-a raises it, never lowers it.** The hand-back names each fix's commit, so the lead can `git archive` each alone and run `void-rate.mjs` on the b1 corpus and cutoffs beside `4e512f4`.
+**2b-ii-a raises it, never lowers it.** The hand-back names each fix's commit, so the lead can `git archive` each alone and run `void-rate.mjs` on the b1 corpus and cutoffs beside `4e512f4`. #4 is two commits: a6a1916 and b727307, which narrows its bare-name test. The review round 1 fixes are listed below. Measure at the final head too, beside `4e512f4`.
 
 **Size (estimate):** code ~150 lines, tests ~60, README ~30 net, plans ~60.
