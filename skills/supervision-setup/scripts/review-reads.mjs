@@ -441,6 +441,8 @@ function shellBases(commands, cwd, file, loops = false) {
 
 /** Commands that run their body more than once: zsh's `repeat` and `foreach`, as words (`for`, `while` and the like are the scan's). */
 const LOOPS = new Set(["repeat", "foreach"]);
+/** Whether a command runs zsh's `foreach` with a `(` list, which voids as the scan's short `for` and `select` lists do. */
+const foreachList = (words) => words.some((word, i) => basename(word) === "foreach" && words.slice(i + 1).some((part) => part.startsWith("(")));
 
 /** Whether shell code moves the shell, or runs `eval` again, wherever in a command's words. */
 function movesIn(code) {
@@ -928,7 +930,8 @@ function runsCode([name, ...words], bases, file, depth) {
  * closed: a line it cannot read whole (`shellCommands`'s `closed`); any
  * command whose words held a `$( )` or backtick substitution
  * (`substituted`), since its output becomes words the gate cannot see, so
- * `echo $(date)` voids too; any command, read-only or not, or setting with
+ * `echo $(date)` voids too; any command that runs zsh's `foreach` with a
+ * `(` list (`foreachList`); any command, read-only or not, or setting with
  * no command (`bare`) that may assign a zsh integer, whose value is
  * evaluated as arithmetic (`assignsInteger`); or a command off the read-only list that
  * takes text the scan cannot see, that
@@ -953,7 +956,7 @@ function lineWrites(line, cwd, file, depth) {
   if (!closed || assignsInteger([], bare)) return true;
   const { bases, reaches, uncounted } = shellBases(commands, cwd, file, loops);
   const namesFromABase = (part) => bases.some((base) => namesFile(part, base, file));
-  return commands.some((words, at) => assignsInteger(words, settings[at]) || (!readsOnly(words, substituted[at]) && (reaches || substituted[at] || takesHiddenText(words, heredoc)
+  return commands.some((words, at) => foreachList(words) || assignsInteger(words, settings[at]) || (!readsOnly(words, substituted[at]) && (reaches || substituted[at] || takesHiddenText(words, heredoc)
     || (uncounted && !pureMove(words, settings[at]) && [...settings[at], ...words.slice(1)].some(relativeWord))
     // A code runner given a quoted empty word: its options cannot be read as the runner reads them.
     || runsFrom(words).some((run) => (blank[at] && CODE_RUNNERS.has(basename(run[0])))

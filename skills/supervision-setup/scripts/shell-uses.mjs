@@ -25,7 +25,7 @@
  *   and nothing more is read up to the next separator. A command `env` runs
  *   is read too. Text is never a command: comments, `case` words and
  *   patterns, `for` lists (zsh's short `for i (1 2) cmd` body is a
- *   command), `[[` tests, arrays (a substitution in one runs), arithmetic
+ *   command, and its list makes the line unreadable), `[[` tests, arrays (a substitution in one runs), arithmetic
  *   and quoted heredoc bodies are dropped, an unquoted heredoc's body is
  *   read for the commands it expands, and quoted text stays inside its word,
  *   separators and all. A quoted or escaped space stays inside its word too, so
@@ -268,7 +268,8 @@ const sameHeredocs = (line) => !line.includes("<<") || JSON.stringify(readHeredo
  * may evaluate at run time: dropped text holding a `$` or a backtick (a
  * `for` list, a `case` word, an array, an unquoted heredoc's body), an
  * array word that starts with an unquoted `[`, a subscript evaluated as
- * arithmetic (`a=([x]=1)`), arithmetic (`$((`, `((`) or a `[[` test. A heredoc's body is
+ * arithmetic (`a=([x]=1)`), arithmetic (`$((`, `((`), a `[[` test, or a
+ * zsh short `for` or `select` list, whatever it holds. A heredoc's body is
  * read on its own, where it stood: an unquoted one's for the commands it
  * expands, any other's dropped; a `<<<` here-string is no heredoc. `held`
  * flags each command whose words held a `$(`, a backtick, a process
@@ -706,7 +707,11 @@ function scan(line, heredoc = false, nested = true, legacy = false) {
       // zsh's short `for i (1 2) cmd`: the header's `(` list, whose close starts the body.
       const list = !subshell && wordStart && frame.loopHead && frame.parens.length === frame.headDepth;
       frame.parens.push(subshell ? "subshell" : list ? "list" : text[i - 1] === "=" ? "array" : "word");
-      if (list) frame.loopHead = false;
+      if (list) {
+        frame.loopHead = false;
+        // The list voids the line, as it did when no body was read: a glob qualifier in it can run code.
+        evaluates = true;
+      }
       if (!subshell) add(char);
       frame.command = subshell;
       wordStart = true;

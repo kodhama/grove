@@ -1657,6 +1657,15 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["2b-ii-a #10 zsh short for: a body's cd .. is an uncounted move, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("for i (1 2 3) cd ..; rm -rf skills", { cwd: join(root, "a", "b", "c") })] })],
     ["2b-ii-a #10 zsh short for: select's short form too, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("true; select i (1 2 3) cd ..; rm -rf skills", { cwd: join(root, "a", "b", "c") })] })],
     ["2b-ii-a #10 zsh short for (a pin: arithmetic already voids): a C-style for, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("for ((i=0;i<3;i++)) cd ..; rm -rf skills", { cwd: join(root, "a", "b", "c") })] })],
+    ...([
+      ["a glob qualifier's code in the list", ({ root }) => `for i (*(e:'rm -rf ${root}/skills':)) true`],
+      ["a glob qualifier's + function in the list", () => "for i (*(+rm)) true"],
+      ["an integer special as the loop's name", () => "for SECONDS (x) true"],
+      ["a read-only body", () => "for i (1) cat /etc/hosts"],
+      ["select's short form with a read-only body", () => "select i (1) cat /etc/hosts"],
+      ["foreach's list with a read-only body", () => "foreach i (1) cat /etc/hosts; end"],
+    ] as [string, (paths: ReturnType<typeof skillFolder>) => string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
+      [`2b-ii-a R1 #10 a zsh short list voids its command, as at main: ${what}, run from /tmp`, (paths) => ({ before: [codexCommand(line(paths), { cwd: "/tmp" })] })]),
   ])("void: %s", (_what, make) => {
     expect(written(make)).toBe(true);
   });
