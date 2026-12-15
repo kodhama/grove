@@ -339,8 +339,26 @@ function readsOnly([name, ...words], substituted = false) {
   return READ_ONLY.has(name) || (name === "sed" && sedPrints(rest));
 }
 
-/** A word, and its text after each `=` in it, as a `key=value`, `--option=value` or `NAME=value` word gives a path. */
-const withValues = (word) => [word, ...[...word.matchAll(/=/g)].map(({ index }) => word.slice(index + 1))];
+/** A character a short option can be, as tools take them: a letter, a digit (`curl -4`, `-0`) or `#` (`curl -#`). */
+const OPTION_CHAR = /[A-Za-z0-9#]/;
+
+/**
+ * A word, its text after each `=` in it, as a `key=value`, `--option=value`
+ * or `NAME=value` word gives a path, and, for a word of short options, the
+ * text after each character of its leading run of option characters
+ * (`OPTION_CHAR`), where getopt may start an attached value, after grouped
+ * flags too: `-o/abs` gives `/abs`, `-uo/abs` gives `o/abs` and `/abs`,
+ * `-4o/abs` gives `o/abs` and `/abs`. `-n5` gives `5`, an accepted
+ * over-void. A `/`, `=`, `.` or quote ends the run, so an absolute path's
+ * tail is never tested as relative.
+ */
+const withValues = (word) => {
+  const attached = [];
+  if (/^-[A-Za-z0-9#]./s.test(word)) {
+    for (let k = 2; k < word.length && OPTION_CHAR.test(word[k - 1]); k += 1) attached.push(word.slice(k));
+  }
+  return [word, ...[...word.matchAll(/=/g)].map(({ index }) => word.slice(index + 1)), ...attached];
+};
 
 /** A redirect word: `<`, `>`, `2>`, `&>`, `<<<` and the like, with its target attached or not. */
 const REDIRECT = /^(?:\d*|&)[<>]/;
@@ -429,6 +447,8 @@ function shellBases(commands, cwd, file, loops = false) {
 
 /** Commands that run their body more than once: zsh's `repeat` and `foreach`, as words (`for`, `while` and the like are the scan's). */
 const LOOPS = new Set(["repeat", "foreach"]);
+/** Whether a command runs zsh's `foreach` with a `(` list, which voids as the scan's short `for` and `select` lists do. */
+const foreachList = (words) => words.some((word, i) => basename(word) === "foreach" && words.slice(i + 1).some((part) => part.startsWith("(")));
 
 /** Whether shell code moves the shell, or runs `eval` again, wherever in a command's words. */
 function movesIn(code) {
@@ -440,10 +460,13 @@ const MOVE_PREFIXES = new Set(["builtin", "command", "noglob"]);
 /** A command's words past its leading `MOVE_PREFIXES` words. */
 const pastPrefixes = (words) => words.slice(Math.max(0, words.findIndex((word) => !MOVE_PREFIXES.has(word))));
 
-/** Whether a command is nothing but a move: `MOVE_PREFIXES` words, then the move, then at most its one operand. */
+/**
+ * Whether a command is nothing but a move: `MOVE_PREFIXES` words, then the
+ * move, then at most its one operand, which holds no redirect (`cd .>x`).
+ */
 function onlyMoves(words) {
   const [move, ...operands] = pastPrefixes(words);
-  return move !== undefined && isMove(move) && operands.length <= 1;
+  return move !== undefined && isMove(move) && operands.length <= 1 && !operands.some((word) => /[<>]/.test(word));
 }
 
 /**
@@ -474,8 +497,107 @@ const relativeWord = (word) => withValues(word).some((part) => part !== "" && !p
  * arithmetic but ksh's `test` does, voided as a fail-closed choice.
  */
 const ARITHMETIC = new Set(["let", "test", "[", "integer", "float", "shift", "return", "exit", "bye", "logout", "break", "continue", "repeat"]);
-/** Commands that type a variable: one given `-i`, `-E` or `-F` evaluates its values as arithmetic. */
-const TYPESETS = new Set(["typeset", "declare", "local", "export", "readonly"]);
+/**
+ * Commands that type a variable, zsh's `private` (from zsh/param/private,
+ * which takes typeset's options) among them: one given `-i`, `-E` or `-F`
+ * evaluates its values as arithmetic.
+ */
+const TYPESETS = new Set(["typeset", "declare", "local", "export", "readonly", "private"]);
+/**
+ * zsh's integer parameters, whose assignment evaluates the value as
+ * arithmetic, where a value read at run time can run code: the integers in
+ * zsh's own table of special parameters (`params.c`), the three it makes
+ * integer at start (`MAILCHECK`, `KEYTIMEOUT`, `LISTMAX`), zsh/datetime's
+ * `EPOCHSECONDS`, zle's widget integers, and `PERIOD` and `TMOUT`, as a
+ * fail-closed choice. A module or a startup file's `typeset -i` can add
+ * more, so the list cannot be complete; `UNPLAIN_CAPS` is the fallback.
+ */
+const INTEGER_SPECIALS = [
+  "ERRNO", "GID", "EGID", "HISTSIZE", "RANDOM", "SAVEHIST", "SECONDS", "UID", "EUID", "TTYIDLE", "HISTCMD", "LINENO",
+  "PPID", "ZSH_SUBSHELL", "COLUMNS", "LINES", "ZLE_RPROMPT_INDENT", "SHLVL", "FUNCNEST", "OPTIND", "TRY_BLOCK_ERROR",
+  "TRY_BLOCK_INTERRUPT", "ARGC", "status", "MAILCHECK", "KEYTIMEOUT", "LISTMAX", "EPOCHSECONDS", "CURSOR", "MARK",
+  "BUFFERLINES", "HISTNO", "NUMERIC", "PENDING", "REGION_ACTIVE", "UNDO_CHANGE_NO", "UNDO_LIMIT_NO", "YANK_START",
+  "YANK_END", "YANK_ACTIVE", "KEYS_QUEUED_COUNT", "ZLE_RECURSIVE", "PERIOD", "TMOUT",
+];
+/**
+ * A word that assigns an integer special: its name followed by `=`, `+=` or
+ * a subscript, after any option letters, as in `SECONDS+=x` or
+ * `export LINES=x`.
+ */
+const ASSIGNS_INTEGER = new RegExp(`^(?:-[A-Za-z]*)?(?:${INTEGER_SPECIALS.join("|")})(?:\\+?=|\\[)`);
+/**
+ * A word that names an integer special, alone or in an assigning form,
+ * after any option letters, as in `read SECONDS` or `printf -vSECONDS`.
+ */
+const NAMES_INTEGER = new RegExp(`^(?:-[A-Za-z]*)?(?:${INTEGER_SPECIALS.join("|")})(?:\\+?=|\\[|$)`);
+/**
+ * Commands that assign a parameter named by one of their words, and whose
+ * words the gate tests whole, since which word is a name it cannot always
+ * tell: `read`, zsh's `vared`, `getln`, `set` (`set -A`), the
+ * `TYPESETS` and zsh's `integer`, `float` and `nameref`, bash's `mapfile`,
+ * `readarray`, `wait` (`wait -p`) and `coproc`, and zsh's module builtins
+ * that take a name to set: `zparseopts`, `zstyle`, `zformat`,
+ * `zregexparse`, `strftime`, `zstat` and `stat`, `sysread`, `syswrite`,
+ * `sysopen`, `zsystem`, `zselect`, `zpty`, `pcre_match`, `zcurses`, `ztie`,
+ * `zgdbmpath`, `zgetattr`, `zlistattr` and the completion builtins.
+ */
+const NAME_ASSIGNERS = new Set([
+  "read", "vared", "getln", "set", ...TYPESETS, "integer", "float", "nameref", "mapfile", "readarray", "wait", "coproc",
+  "zparseopts", "zstyle", "zformat", "zregexparse", "strftime", "zstat", "stat", "sysread", "syswrite", "sysopen",
+  "zsystem", "zselect", "zpty", "pcre_match", "zcurses", "ztie", "zgdbmpath", "zgetattr", "zlistattr", "compadd",
+  "comparguments", "compdescribe", "compfiles", "compquote", "comptags", "compvalues",
+]);
+
+/**
+ * The words a command may assign to by name, each tested by bare name
+ * (`NAMES_INTEGER`), from every word that names a command that assigns so,
+ * wherever it sits, as `runsFrom` finds a run: every word after a
+ * `NAME_ASSIGNERS` command, and a `zparseopts` spec's text after a `=`
+ * (`f:=arr`); a `printf`'s or `print`'s option words and the word after a
+ * `-v` (`printf -v x`, `print -rv x`); `getopts`' option words and its first
+ * two other words, its name among them; and `foreach`'s words before its
+ * `(` list, or all of them when it has none.
+ */
+function assignedNames(words) {
+  return words.flatMap((word, i) => {
+    const command = basename(word);
+    const rest = words.slice(i + 1);
+    if (command === "zparseopts") return rest.flatMap((part) => part.split("="));
+    if (NAME_ASSIGNERS.has(command)) return rest;
+    if (FORMATTERS.has(command)) {
+      return rest.flatMap((part, at) => !part.startsWith("-") ? [] : /^-[A-Za-z]*v$/.test(part) ? [part, rest[at + 1] ?? ""] : [part]);
+    }
+    if (command === "getopts") return [...rest.filter((part) => part.startsWith("-")), ...rest.filter((part) => !part.startsWith("-")).slice(0, 2)];
+    if (command === "foreach") {
+      const list = rest.findIndex((part) => part.startsWith("("));
+      return list < 0 ? rest : rest.slice(0, list);
+    }
+    return [];
+  });
+}
+/** A `NAME=value` or `NAME+=value` assignment word. */
+const ASSIGNMENT = /^[A-Za-z_]\w*\+?=/;
+/** An all-caps assignment whose value holds a character outside a plain literal path or string. */
+const UNPLAIN_CAPS = /^[A-Z][A-Z0-9_]*\+?=.*[^A-Za-z0-9_./:@,+=%-]/s;
+
+/**
+ * Whether a command may assign a zsh integer, evaluating its value as
+ * arithmetic: any word, its settings among them, that assigns a listed
+ * integer special (`ASSIGNS_INTEGER`); a word a command assigns to by name
+ * (`assignedNames`) that names one, alone too (`NAMES_INTEGER`), so
+ * `read SECONDS` voids while `git status` and `echo SECONDS` do not; or an
+ * assignment the fallback cannot clear (`UNPLAIN_CAPS`), among its
+ * settings, its leading assignment words (`SECONDS+=x` is read as a word,
+ * not a setting) and the words of a `TYPESETS` command in it.
+ */
+function assignsInteger(words, settings) {
+  const leading = words.findIndex((word) => !ASSIGNMENT.test(word));
+  const declared = runsFrom(words).filter(([name]) => TYPESETS.has(basename(name))).flatMap(([, ...rest]) => rest);
+  return [...settings, ...words].some((word) => ASSIGNS_INTEGER.test(word))
+    || assignedNames(words).some((word) => NAMES_INTEGER.test(word))
+    || [...settings, ...words.slice(0, leading < 0 ? words.length : leading), ...declared].some((word) => UNPLAIN_CAPS.test(word));
+}
+
 /** Commands whose format can evaluate its arguments as arithmetic: `printf`, and zsh's `print -f`. */
 const FORMATTERS = new Set(["printf", "print"]);
 /**
@@ -484,6 +606,45 @@ const FORMATTERS = new Set(["printf", "print"]);
  * `j`, `z`, `t`), then its letter.
  */
 const NUMERIC_FORMAT = /%[-+ #0'*]*\d*(?:\.[\d*]*)?(?:hh?|ll?|[Lqjzt])?[diouxXeEfFgGaA]/;
+/** A backslash inside a conversion: `%`, then flags, width, precision or a length modifier, then `\`. */
+const ESCAPE_IN_CONVERSION = /%[-+ #0'*\d.]*(?:hh?|ll?|[Lqjzt])?\\/;
+/** A `*` width or precision inside a conversion, whose argument is evaluated as arithmetic. */
+const STAR_IN_CONVERSION = /%[-+ #0'\d.]*\*/;
+/** printf's one-character escapes, each with the character it gives. */
+const PRINTF_ESCAPES = { "\\": "\\", a: "\x07", b: "\b", e: "\x1b", f: "\f", n: "\n", r: "\r", t: "\t", v: "\v", '"': '"', "'": "'", "?": "?" };
+/** One printf escape after its backslash: octal (`\NNN`, `\0NNN`), hex (`\xHH`), Unicode (`\uHHHH`, `\UHHHHHHHH`) or one character. */
+const PRINTF_ESCAPE = /^(?:0[0-7]{0,3}|[0-7]{1,3}|x[0-9A-Fa-f]{1,2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|[\\abefnrtv"'?])/;
+
+/** A format with printf's escapes applied; null when it holds one the gate cannot resolve. */
+function unescaped(format) {
+  let text = "";
+  for (let i = 0; i < format.length; i += 1) {
+    if (format[i] !== "\\") {
+      text += format[i];
+      continue;
+    }
+    const escape = PRINTF_ESCAPE.exec(format.slice(i + 1))?.[0];
+    if (escape === undefined) return null;
+    const code = /^[0-7]/.test(escape) ? parseInt(escape, 8) : /^[xuU]/.test(escape) ? parseInt(escape.slice(1), 16) : null;
+    if (code !== null && code > 0x10ffff) return null;
+    text += code === null ? PRINTF_ESCAPES[escape] : String.fromCodePoint(code);
+    i += escape.length;
+  }
+  return text;
+}
+
+/**
+ * Whether a format may evaluate an argument as arithmetic: it holds a
+ * numeric conversion (`NUMERIC_FORMAT`), as typed or once printf's escapes
+ * are applied, as `%\144` gives `%d`; a `*` width or precision once they
+ * are applied (`%.\052s` gives `%.*s`); a backslash inside a conversion; or
+ * an escape the gate cannot resolve.
+ */
+function numericFormat(format) {
+  const text = unescaped(format);
+  return text === null || NUMERIC_FORMAT.test(format) || ESCAPE_IN_CONVERSION.test(format) || NUMERIC_FORMAT.test(text)
+    || STAR_IN_CONVERSION.test(text);
+}
 
 /**
  * The formats a `printf` or zsh's `print -f` may use, each with the index
@@ -491,14 +652,16 @@ const NUMERIC_FORMAT = /%[-+ #0'*]*\d*(?:\.[\d*]*)?(?:hh?|ll?|[Lqjzt])?[diouxXeE
  * word past `-v <name>` and `--`, and each option word before it is one
  * too, since zsh takes an option it does not know as the format, as in
  * `printf -%d x`. `print`'s is the word after `-f`, or the text attached
- * to it, as in `print -f%d x` or `print -rf%d x`.
+ * to it, as in `print -f%d x` or `print -rf%d x`; zsh uses the last `-f`,
+ * so every `-f` word gives one, as in `print -f %s -f %d x`.
  */
 function formatAt(command, words) {
   if (command === "print") {
-    const flag = words.findIndex((word) => /^-[A-Za-z]*f/.test(word));
-    if (flag < 0) return [];
-    const attached = words[flag].slice(words[flag].indexOf("f") + 1);
-    return attached === "" ? [[words[flag + 1] ?? "", flag + 1]] : [[attached, flag]];
+    return words.flatMap((word, flag) => {
+      if (!/^-[A-Za-z]*f/.test(word)) return [];
+      const attached = word.slice(word.indexOf("f") + 1);
+      return attached === "" ? [[words[flag + 1] ?? "", flag + 1]] : [[attached, flag]];
+    });
   }
   let at = 0;
   while (at < words.length && words[at].startsWith("-")) {
@@ -514,13 +677,13 @@ function formatAt(command, words) {
 /**
  * Whether a command evaluates arithmetic on its words, as `let x`,
  * `typeset -i y=x` or `printf %d x` does: a `printf` or `print -f` whose
- * literal format holds a numeric conversion and has a word after it. A
- * format that expands voids anyway, through `EXPANDS`.
+ * literal format may evaluate an argument (`numericFormat`) and has a word
+ * after it. A format that expands voids anyway, through `EXPANDS`.
  */
 function evaluatesArithmetic([name, ...words]) {
   const command = basename(name);
   if (FORMATTERS.has(command)) {
-    return formatAt(command, words).some(([format, at]) => at + 1 < words.length && NUMERIC_FORMAT.test(format));
+    return formatAt(command, words).some(([format, at]) => at + 1 < words.length && numericFormat(format));
   }
   return ARITHMETIC.has(command) || (TYPESETS.has(command) && words.some((word) => /^-[A-Za-z]*[iEF]/.test(word)));
 }
@@ -686,9 +849,11 @@ function optionValues(words, short, longs) {
  * The code `env` runs for a `-S` string and the words after it, joined.
  * Null when the string holds a backslash or a `$`: env splits it by its own
  * escapes (`\_`, `\t`, `\c`, `${VAR}` and others), which the gate does
- * not apply.
+ * not apply; and when its first word, after optional quotes, starts with
+ * `-`, since env reads it as its own option (`-C ..`, `"--chdir=.."`),
+ * which the gate does not.
  */
-const splitCode = (value, after) => (/[\\$]/.test(value) ? null : [[value, ...after].join(" ")]);
+const splitCode = (value, after) => (/[\\$]/.test(value) || /^[\s'"]*-/.test(value) ? null : [[value, ...after].join(" ")]);
 
 /** Each run of a command's words from a word that is no option, joined by spaces: one is the command, wherever options end. */
 const fromEachStart = (words) => words.flatMap((word, i) => (word.startsWith("-") ? [] : [words.slice(i).join(" ")]));
@@ -704,7 +869,7 @@ const fromEachStart = (words) => words.flatMap((word, i) => (word.startsWith("-"
  * own `-c` code, a command word read as tmux reads it (`tmuxPane`). Null
  * when the gate cannot tell what code it runs, or from
  * where: options the grammar cannot read with certainty, a value missing, an
- * `env` string with an escape, `su` with no code (it runs a shell on its
+ * `env` string with an escape or whose first word is an option, `su` with no code (it runs a shell on its
  * input) or as a login (`-`, `-l`, `--login`: from the user's home),
  * `env -C` or `--chdir`, a `-c` with tmux's `new-session`, a tmux command
  * word that starts several pane-making commands, and the tmux commands that
@@ -772,14 +937,20 @@ function runsCode([name, ...words], bases, file, depth) {
  * closed: a line it cannot read whole (`shellCommands`'s `closed`); any
  * command whose words held a `$( )` or backtick substitution
  * (`substituted`), since its output becomes words the gate cannot see, so
- * `echo $(date)` voids too; or a command off the read-only list that
+ * `echo $(date)` voids too; any command that runs zsh's `foreach` with a
+ * `(` list (`foreachList`); any command, read-only or not, or setting with
+ * no command (`bare`) that may assign a zsh integer, whose value is
+ * evaluated as arithmetic (`assignsInteger`); or a command off the read-only list that
  * takes text the scan cannot see, that
  * runs on a line whose `cd` may reach the file's folder (`shellBases`), that
- * runs code naming the file (`runsCode`), that evaluates arithmetic on a
+ * runs code naming the file (`runsCode`), that is a code runner on a part
+ * holding a quoted empty word (`blank`), whose options the gate cannot read
+ * as the runner does, that evaluates arithmetic on a
  * value read at run time (`evaluatesArithmetic`), each tested from every
  * word that names such a command (`runsFrom`), or with a word that names the file
  * from any base or that the shell would expand, the word's text after each
- * `=` tested as the word is, and the leading `NAME=value` settings the
+ * `=` and a short option's attached value tested as the word is
+ * (`withValues`), and the leading `NAME=value` settings the
  * command was given too (`settings`). On a line whose moves the gate cannot
  * count (`uncounted`), such a command voids when any of its words or
  * settings is relative: neither absolute nor an option, unless it is nothing
@@ -788,15 +959,19 @@ function runsCode([name, ...words], bases, file, depth) {
  */
 function lineWrites(line, cwd, file, depth) {
   if (depth > MAX_DEPTH) return true;
-  const { commands, substituted, settings, closed, heredoc, loops } = shellCommands(line);
-  if (!closed) return true;
+  const { commands, substituted, settings, bare, blank, closed, heredoc, loops } = shellCommands(line);
+  if (!closed || assignsInteger([], bare)) return true;
   const { bases, reaches, uncounted } = shellBases(commands, cwd, file, loops);
   const namesFromABase = (part) => bases.some((base) => namesFile(part, base, file));
-  return commands.some((words, at) => !readsOnly(words, substituted[at]) && (reaches || substituted[at] || takesHiddenText(words, heredoc)
+  return commands.some((words, at) => foreachList(words) || assignsInteger(words, settings[at]) || (!readsOnly(words, substituted[at]) && (reaches || substituted[at] || takesHiddenText(words, heredoc)
     || (uncounted && !pureMove(words, settings[at]) && [...settings[at], ...words.slice(1)].some(relativeWord))
-    || runsFrom(words).some((run) => runsCode(run, bases, file, depth) || evaluatesArithmetic(run))
-    || [...settings[at], ...words].some((word) => withValues(word).some((part) => EXPANDS.test(part))
-      || [...new Set([...withValues(word), ...word.split(/[<>|&]+/)])].some(namesFromABase))));
+    // A code runner given a quoted empty word: its options cannot be read as the runner reads them.
+    || runsFrom(words).some((run) => (blank[at] && CODE_RUNNERS.has(basename(run[0])))
+      || runsCode(run, bases, file, depth) || evaluatesArithmetic(run))
+    || [...settings[at], ...words].some((word) => {
+      const parts = withValues(word);
+      return parts.some((part) => EXPANDS.test(part)) || [...new Set([...parts, ...word.split(/[<>|&]+/)])].some(namesFromABase);
+    }))));
 }
 
 /**

@@ -1551,6 +1551,134 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
       ["evals that move, then a writer with a cd word", "eval 'cd ..'; eval 'cd ..'; eval 'cd ..'; rm -rf skills cd ."],
     ] as [string, string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
       [`2b-i R1 #1 only a pure move is exempt: ${what}, run in <root>/a/b/c`, ({ root }) => ({ before: [codexCommand(line, { cwd: join(root, "a", "b", "c") })] })]),
+    ...([
+      ["a <( ) in an array's words runs its commands", "a=(<(rm -rf skills)); true"],
+      ["a >( ) in an array's words runs its commands", "a=(>(rm -rf skills)); true"],
+      ["a =( ) starting a declared array's word runs its commands", "local a=(=(rm -rf skills)); true"],
+      ["a $( ) in an array's words (a pin: already lifted)", "a=($(rm -rf skills)); true"],
+      ["a backtick in an array's words (a pin: already lifted)", "a=(`rm -rf skills`); true"],
+    ] as [string, string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
+      [`2b-ii-a #1 array substitution: ${what}, run in its root`, ({ root }) => ({ before: [codexCommand(line, { cwd: root })] })]),
+    ["2b-ii-a #1 array substitution: a <( ) in an array's words whose touch names the file, run from /tmp", ({ file }) => ({ before: [codexCommand(`a=(<(touch ${file})); cat /dev/null`, { cwd: "/tmp" })] })],
+    ...([
+      ["a partly quoted delimiter is the whole word: true\"X\" ends at trueX, so rm runs", (root: string) => `cat <<true"X"\ntrueX\nrm -rf ${root}/skills\ntrue`],
+      ["a partly quoted delimiter is the whole word: 'a'b ends at ab, so rm runs", (root: string) => `cat <<'a'b\nab\nrm -rf ${root}/skills\na`],
+      ["an escape inside the delimiter is the whole word: t\\rue ends at true, so rm runs", (root: string) => `cat <<t\\rue\ntrue\nrm -rf ${root}/skills\nt`],
+      ["an empty quoted delimiter ends at the first empty line, so rm runs", (root: string) => `cat <<''\n'\n\nrm -rf ${root}/skills\n#'`],
+      ["an escaped delimiter (a pin): \\true ends at true, so rm runs", (root: string) => `cat <<\\true\ntrue\nrm -rf ${root}/skills\ntrue`],
+      ["over-void, accepted: a delimiter holding a $ is unsure", (root: string) => `cat <<$X\nrm -rf ${root}/skills\n$X`],
+      ["R1 #1 main's reading kept beside: 'a'b, where main's delimiter a ends first", (root: string) => `cat <<'a'b\na\nrm -rf ${root}/skills\nab`],
+      ["R1 #1 main's reading kept beside: a'b', where main's delimiter a ends first", (root: string) => `cat <<a'b'\na\nrm -rf ${root}/skills\nab`],
+      ["R1 #1 main's reading kept beside: 'a b', a quoted blank, where main ends at a", (root: string) => `cat <<'a b'\na\nrm -rf ${root}/skills\na b`],
+      ["R1 #1 main's reading kept beside: a\\ b, an escaped blank, where main ends at a", (root: string) => `cat <<a\\ b\na\nrm -rf ${root}/skills\na b`],
+      ["R1 #1 main's reading kept beside: an empty \"\" delimiter ends at a blank line", (root: string) => `cat <<""\nrm -rf ${root}/skills\n`],
+      ["R1 #1 main's reading kept beside: E\"O\"F, where main reads the body as unquoted", (root: string) => `cat <<E"O"F\n$(rm -rf ${root}/skills)\nEOF`],
+      ["R1 #1 operator line continued (a pin: the open quote already voids): E\"O\"F then an open quote", (root: string) => `cat <<E"O"F "a\nb" ; rm -rf ${root}/skills\nEOF`],
+      ["R1 #1 operator line continued: E'O'F then a trailing backslash", (root: string) => `cat <<E'O'F \\\n; rm -rf ${root}/skills\nEOF`],
+      ["R1 #1 operator line continued: 'EOF' then a trailing backslash", (root: string) => `cat <<'EOF' \\\n; rm -rf ${root}/skills\nEOF`],
+      ["R1 #1 operator line continued (a pin: the open quote already voids): 'EOF' then a quote left open", (root: string) => `cat <<'EOF' 'a\n; rm -rf ${root}/skills'\nEOF`],
+      ["an unsure delimiter (a pin): a leading #", (root: string) => `cat <<#EOF\nrm -rf ${root}/skills\n#EOF`],
+      ["an unsure delimiter (a pin): a backslash at the line's end", (root: string) => `cat <<EOF\\\nrm -rf ${root}/skills\nEOF`],
+      ["an unsure delimiter (a pin): a backtick", (root: string) => `cat <<E\`x\`F\nrm -rf ${root}/skills\nEOF`],
+    ] as [string, (root: string) => string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
+      [`2b-ii-a #2 heredoc delimiter: ${what}, run in its root`, ({ root }) => ({ before: [codexCommand(line(root), { cwd: root })] })]),
+    ...([
+      ["an array setting's [x]= subscript", "read x < /tmp/pl; arr=([x]=1)"],
+      ["an appending array setting's [x]= subscript", "read x < /tmp/pl; arr+=([x]=1)"],
+      ["a typeset -a array's [x]= subscript", "read x < /tmp/pl; typeset -a arr=([x]=1)"],
+      ["a declare -A array's [k]= key, spaced", "read x < /tmp/pl; declare -A m=( [k]=v )"],
+    ] as [string, string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
+      [`2b-ii-a #3 array subscript: ${what} is arithmetic, run from /tmp`, () => ({ before: [codexCommand(line, { cwd: "/tmp" })] })]),
+    ...([
+      ["SECONDS=x, a setting with no command", "read x < /tmp/pl; SECONDS=x"],
+      ["RANDOM=x, a setting with no command", "read x < /tmp/pl; RANDOM=x"],
+      ["SECONDS=x before a command", "read x < /tmp/pl; SECONDS=x true"],
+      ["SECONDS=x before a read-only command", "read x < /tmp/pl; SECONDS=x cat /dev/null"],
+      ["SECONDS+=x, which the reader takes as a command word", "read x < /tmp/pl; SECONDS+=x"],
+      ["SECONDS+=x before a command", "read x < /tmp/pl; SECONDS+=x true"],
+      ["export LINES=x", "read x < /tmp/pl; export LINES=x"],
+      ["read into SECONDS", "read SECONDS < /tmp/pl"],
+      ["printf -v with SECONDS attached", "read x < /tmp/pl; printf -vSECONDS %s x"],
+      ["the fallback: an all-caps setting whose value is no plain literal", "FOO='x y'; true"],
+      ["the fallback over a typeset's words: export FOO='x y'", "read x < /tmp/pl; export FOO='x y'"],
+      ["the fallback over a typeset's words: typeset FOO='a b'", "read x < /tmp/pl; typeset FOO='a b'"],
+      ["the fallback over a leading assignment word: FOO+='x y'", "read x < /tmp/pl; FOO+='x y'"],
+      ["a bare name after a command that assigns it by name: read -A into SECONDS", "read -A SECONDS < /tmp/pl"],
+      ["a bare name after a command that assigns it by name: read behind a wrapper", "read x < /tmp/pl; command read SECONDS < /tmp/pl"],
+      ["a bare name after a command that assigns it by name: printf -v SECONDS, separate", "read x < /tmp/pl; printf -v SECONDS %s x"],
+      ["a bare name after a command that assigns it by name: print -rv SECONDS", "read x < /tmp/pl; print -rv SECONDS x"],
+      ["a bare name after a command that assigns it by name: vared SECONDS", "vared SECONDS"],
+      ["a bare name after a command that assigns it by name: getopts' name", "getopts ab SECONDS"],
+      ["a bare name after a command that assigns it by name (a pin): integer SECONDS", "integer SECONDS"],
+      ["a bare name after a command that assigns it by name: foreach's variable", "foreach SECONDS (1) true; end"],
+      ["a bare name after a command that assigns it by name: zstyle -s into SECONDS", "zstyle -s ':x' y SECONDS"],
+      ["a bare name after a command that assigns it by name: strftime -s SECONDS", "strftime -s SECONDS %s 1"],
+      ["a bare name after a command that assigns it by name (a pin): read's name?prompt form", "read 'SECONDS?go' < /tmp/pl"],
+      ["a bare name after a command that assigns it by name: a zparseopts spec's array", "zparseopts f:=SECONDS"],
+    ] as [string, string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
+      [`2b-ii-a #4 zsh integer specials: ${what}, run from /tmp`, () => ({ before: [codexCommand(line, { cwd: "/tmp" })] })]),
+    ["2b-ii-a #5 private: zsh's private -i y=x on a value read at run time, run from /tmp", () => ({ before: [codexCommand("read x < /tmp/pl; private -i y=x", { cwd: "/tmp" })] })],
+    ...([
+      ["an octal escape after % gives %d", "printf '%\\144' x"],
+      ["an octal escape gives the % of %d", "printf '\\045d' x"],
+      ["a hex escape after % gives %d", "printf '%\\x64' x"],
+      ["an octal escape gives an evaluated * precision, %.*s", "printf '%.\\052s' x y"],
+      ["over-void, accepted: an escape the reader cannot resolve", "printf 'a\\q%s' x"],
+      ["a * width from escapes alone decides: \\045\\052s gives %*s", "printf '\\045\\052s' x y"],
+      ["a backslash inside a conversion alone decides: %\\x73 gives %s", "printf '%\\x73' x"],
+    ] as [string, string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
+      [`2b-ii-a #6 escaped conversion: ${what}, on a value read at run time, run from /tmp`, () => ({ before: [codexCommand(`read x < /tmp/pl; ${line}`, { cwd: "/tmp" })] })]),
+    ...([
+      ["an attached -fabc, then -f %d", "print -fabc -f %d x"],
+      ["-f %s, then -f %d", "print -f %s -f %d x"],
+    ] as [string, string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
+      [`2b-ii-a #7 print -f last wins: ${what}, on a value read at run time, run from /tmp`, () => ({ before: [codexCommand(`read x < /tmp/pl; ${line}`, { cwd: "/tmp" })] })]),
+    ...([
+      ["an env -S string that starts with -C", "env -S '-C .. rm -rf ../skills'"],
+      ["an env --split-string= string that starts with --chdir=", "env '--split-string=--chdir=.. rm -rf ../skills'"],
+      ["R1 #8a an env -S string whose first word is a double-quoted -C", "env -S '\"-C\" .. rm -rf ../skills'"],
+      ["R1 #8a an env -S string whose first word is a single-quoted -C", "env -S \"'-C' .. rm -rf ../skills\""],
+      ["R1 #8a an env --split-string= string whose first word is a quoted --chdir=", "env '--split-string=\"--chdir=..\" rm -rf ../skills'"],
+    ] as [string, string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
+      [`2b-ii-a #8a env split string options: ${what}, run in <root>/work/sub`, ({ root }) => ({ before: [codexCommand(line, { cwd: join(root, "work", "sub") })] })]),
+    ...([
+      ["env -a given an empty word, then -S", "env -a '' -S 'rm -rf skills'"],
+      ["tmux -T given an empty word, then new-s", "tmux -T '' new-s 'rm -rf skills'"],
+    ] as [string, string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
+      [`2b-ii-a #8b empty quoted word: ${what}, run in its root`, ({ root }) => ({ before: [codexCommand(line, { cwd: root })] })]),
+    ...([
+      ["a cd with an attached redirect is not a pure move", "for i in 1 2 3; do cd ..; done; cd .>x"],
+      ["a cd with a redirect before its operand (a pin: two operands)", "for i in 1 2 3; do cd ..; done; cd >x ."],
+      ["a cd with a 2> redirect (a pin: two operands)", "for i in 1 2 3; do cd ..; done; cd . 2>x"],
+    ] as [string, string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
+      [`2b-ii-a #8c uncounted moves: ${what}, run in <root>/a/b/c`, ({ root }) => ({ before: [codexCommand(line, { cwd: join(root, "a", "b", "c") })] })]),
+    ...([
+      ["curl -o with the file attached", ({ file }) => `curl -o${file} x`],
+      ["sort -o with the file attached", ({ file }) => `sort -o${file} f`],
+      ["cp -t with the folder attached", ({ dir }) => `cp -t${dir} x`],
+      ["sort -uo, a value after a grouped flag", ({ file }) => `sort -uo${file} f`],
+      ["cp -rt, a value after a grouped flag", ({ dir }) => `cp -rt${dir} x`],
+      ["R1 #9 curl -4o, a value after a digit flag", ({ file }) => `curl -4o${file} https://x`],
+      ["R1 #9 curl -#o, a value after the # flag", ({ file }) => `curl -#o${file} https://x`],
+      ["R1 #9 curl -s4o, a value after a letter and a digit flag", ({ file }) => `curl -s4o${file} https://x`],
+      ["R1 #9 curl -0o, a value after the 0 flag", ({ file }) => `curl -0o${file} https://x`],
+      ["R1 #9 wget -4O, a value after a digit flag", ({ file }) => `wget -4O${file} https://x`],
+    ] as [string, (paths: ReturnType<typeof skillFolder>) => string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
+      [`2b-ii-a #9 attached short option: ${what}, run from /tmp`, (paths) => ({ before: [codexCommand(line(paths), { cwd: "/tmp" })] })]),
+    ["2b-ii-a #10 zsh short for: the body after the list is a command, rm -rf skills run in its root", ({ root }) => ({ before: [codexCommand("true; for i (1) rm -rf skills", { cwd: root })] })],
+    ["2b-ii-a #10 zsh short for (a pin: a line with no other command already voids), run in its root", ({ root }) => ({ before: [codexCommand("for i (1) rm -rf skills", { cwd: root })] })],
+    ["2b-ii-a #10 zsh short for: a body's cd .. is an uncounted move, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("for i (1 2 3) cd ..; rm -rf skills", { cwd: join(root, "a", "b", "c") })] })],
+    ["2b-ii-a #10 zsh short for: select's short form too, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("true; select i (1 2 3) cd ..; rm -rf skills", { cwd: join(root, "a", "b", "c") })] })],
+    ["2b-ii-a #10 zsh short for (a pin: arithmetic already voids): a C-style for, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("for ((i=0;i<3;i++)) cd ..; rm -rf skills", { cwd: join(root, "a", "b", "c") })] })],
+    ...([
+      ["a glob qualifier's code in the list", ({ root }) => `for i (*(e:'rm -rf ${root}/skills':)) true`],
+      ["a glob qualifier's + function in the list", () => "for i (*(+rm)) true"],
+      ["an integer special as the loop's name", () => "for SECONDS (x) true"],
+      ["a read-only body", () => "for i (1) cat /etc/hosts"],
+      ["select's short form with a read-only body", () => "select i (1) cat /etc/hosts"],
+      ["foreach's list with a read-only body", () => "foreach i (1) cat /etc/hosts; end"],
+    ] as [string, (paths: ReturnType<typeof skillFolder>) => string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
+      [`2b-ii-a R1 #10 a zsh short list voids its command, as at main: ${what}, run from /tmp`, (paths) => ({ before: [codexCommand(line(paths), { cwd: "/tmp" })] })]),
   ])("void: %s", (_what, make) => {
     expect(written(make)).toBe(true);
   });
@@ -1590,6 +1718,16 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["2b-i R1 #5 tmux (a pin): a command that makes no pane, run in its root", ({ root }) => ({ before: [codexCommand("tmux send-keys -t work 'cat /dev/null' Enter", { cwd: root })] })],
     ["2b-i R1 #3 tmux's own -c (a pin): code that only reads, run in its root", ({ root }) => ({ before: [codexCommand("tmux -vc 'cat /dev/null'", { cwd: root })] })],
     ["2b-i R1 #1 a pure move is exempt: evals whose code only moves, then pwd, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("eval 'cd ..'; builtin eval 'noglob cd ..'; pwd", { cwd: join(root, "a", "b", "c") })] })],
+    ["2b-ii-a #4 zsh integer specials (a pin): an all-caps setting with a plain value, run from /tmp", () => ({ before: [codexCommand("NODE_ENV=production true", { cwd: "/tmp" })] })],
+    ["2b-ii-a #4 zsh integer specials (a pin): an all-caps setting with a plain path list, run from /tmp", () => ({ before: [codexCommand("PATH=/usr/bin:/bin true", { cwd: "/tmp" })] })],
+    ["2b-ii-a #4 zsh integer specials: git status --short after a read, a bare status no command assigns, run in its root", ({ root }) => ({ before: [codexCommand("read x < /tmp/pl; git status --short", { cwd: root })] })],
+    ["2b-ii-a #4 zsh integer specials: git status --short in a && chain after a read, run in its root", ({ root }) => ({ before: [codexCommand("read x < /tmp/pl; git status --short && git log -1", { cwd: root })] })],
+    ["2b-ii-a #4 zsh integer specials: echo status, a bare name no command assigns, run from /tmp", () => ({ before: [codexCommand("read x < /tmp/pl; echo status", { cwd: "/tmp" })] })],
+    ["2b-ii-a #4 zsh integer specials: echo SECONDS, a bare name no command assigns, run from /tmp", () => ({ before: [codexCommand("read x < /tmp/pl; echo SECONDS", { cwd: "/tmp" })] })],
+    ["2b-ii-a #4 zsh integer specials: printf's operand SECONDS, past any -v, run from /tmp", () => ({ before: [codexCommand("read x < /tmp/pl; printf '%s\\n' SECONDS", { cwd: "/tmp" })] })],
+    ["2b-ii-a #6 escaped conversion (a pin): known escapes around a %s format, run from /tmp", () => ({ before: [codexCommand("read x < /tmp/pl; printf '\\t%s\\n' x", { cwd: "/tmp" })] })],
+    ["2b-ii-a #9 attached short option (a pin): sort -o with an unrelated absolute path attached, run from /tmp", () => ({ before: [codexCommand("sort -o/tmp/out f", { cwd: "/tmp" })] })],
+    ["2b-ii-a #9 attached short option (a pin): cp -t with an absolute folder elsewhere holding the skill's name, run from /tmp", () => ({ before: [codexCommand("cp -t/tmp/skills/ce-code-review/x /tmp/y", { cwd: "/tmp" })] })],
   ])("not void: %s", (_what, make) => {
     expect(written(make)).toBe(false);
   });
