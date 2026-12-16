@@ -665,6 +665,13 @@ describe("a line that is only a substitution", () => {
   });
 });
 
+describe("zsh's short for and select (S4b-2b-ii-b2 rows)", () => {
+  it("names the body after the ( list as a use, though the list voids the line for the write guard", () => {
+    expect(clisOf("for i (1) git status")).toEqual(["git"]);
+    expect(clisOf("select x (a b) gh pr view")).toEqual(["gh"]);
+  });
+});
+
 describe("a skill's script run from wherever the skill is installed", () => {
   const CLAUDE_CACHE = "/Users/maintainer/.claude/plugins/cache";
   const CODEX_CACHE = "/Users/maintainer/.codex/plugins/cache";
