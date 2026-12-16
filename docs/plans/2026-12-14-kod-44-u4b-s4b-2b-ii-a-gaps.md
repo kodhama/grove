@@ -12,6 +12,8 @@ base: 4e512f4 (version bump over main 6c85814)
 
 ## Fixes (code in `skills/supervision-setup/scripts/`)
 
+(The Fixes text below predates review round 1, which revised #2, #8, #9 and #10; the Review round 1 section has what changed.)
+
 - **#1 Array-position substitution (`shell-uses.mjs` `scan`).** Before the array branch swallows it, a `<(`/`>(`, or a `=(` that starts an array word, pushes a `lifted` substitution, so its text is scanned as commands and its command is `substituted`. `$(` and backticks already open before the array branch: pin rows only.
 - **#2 Heredoc delimiter, read whole (`readHeredocs`, `HEREDOC`).** The regex finds only the operator; a reader takes the word after it to unquoted blank or `;&|<>()`, removing quotes and backslashes (`true"X"` is `trueX`, `'a'b` is `ab`, `\true` is `true`, `''` is empty: its body ends at the first empty line). Any quote or backslash makes the body literal. An unclosed quote, a `$`, a backtick, a backslash-newline or a leading `#` is unsure: `unsure`, so the line voids.
 - **#3 Array-subscript settings.** The scan drops an array's words before `review-reads.mjs` sees them, so the flag lives in `scan`'s array branch: an array word starting with an unquoted `[` sets `evaluates` (as an array's `$` already does), and the line voids, as `x[i]=1` does through `EXPANDS`. Covers `arr=(…)`, `arr+=(…)` and declaration forms.
@@ -54,6 +56,8 @@ For the lead: zsh glob qualifiers that run code inside dropped text (`a=(*(e:'�
 
 Each fix is fail-closed against main `6c85814`: on no line does the head void less than main.
 
+(Correction, S4b-2b-ii-b2: not quite, and the "main's delimiter reading is kept" below is not in full. #2 (4e64d43) dropped main's `<<-` backtrack, which read the `-` as a delimiter, so a line such as `cat <<-;` voided at main and keeps the read at the head. A shell rejects such lines as a syntax error. Restoring the backtrack goes to S4b-2b-ii-b1; README Known gaps names it.)
+
 | Finding | Fix | Commit |
 | --- | --- | --- |
 | P1: #2 voids less than main, since its whole-word delimiter can end later than main's (`<<'a'b` with an `a` line), take a blank (`'a b'`, `a\ b`), be empty (`""`) or quote the body (`E"O"F`) | Main's delimiter reading is kept beside the new one: both readings' commands count, and the line voids when either does. An operator line that runs on past its delimiter, by a trailing backslash or an open quote, voids too, a root that predates main. Rows for `delimiterAt`'s unsure branches (a leading `#`, a trailing backslash, a backtick) | d020bda |
@@ -81,6 +85,8 @@ To b2b-ii-b or the lead:
 
 ## Void rate (hand-back)
 
-**2b-ii-a raises it, never lowers it.** The hand-back names each fix's commit, so the lead can `git archive` each alone and run `void-rate.mjs` on the b1 corpus and cutoffs beside `4e512f4`. #4 is two commits: a6a1916 and b727307, which narrows its bare-name test. The review round 1 fixes are listed below. Measure at the final head too, beside `4e512f4`.
+**2b-ii-a raises it, never lowers it.** The hand-back names each fix's commit, so the lead can `git archive` each alone and run `void-rate.mjs` on the b1 corpus and cutoffs beside `4e512f4`. #4 is two commits: a6a1916 and b727307, which narrows its bare-name test. The review round 1 fixes are listed in the Review round 1 table above. Measure at the final head too, beside `4e512f4`.
 
-**Size (estimate):** code ~150 lines, tests ~60, README ~30 net, plans ~60.
+(Added in S4b-2b-ii-b2: two fixes are corrected pairs, measured as pairs: #2 is 4e64d43 then d020bda, and #10 is 979218f then d2a47b8, since review round 1 found the first of each voiding less than main on some lines. The hand-back also compared reads one by one (newly voided, no longer voided), not by count alone: from 4e512f4 to b727307 and on to the final head 8ec0444, 0 and 0 at both cutoffs, 82 of 733 voided (the a6a1916 step voided 9 more, through `git status`, until b727307).)
+
+**Size (estimate):** code ~150 lines, tests ~60, README ~30 net, plans ~60. (Actual, `6c85814..7df45d3`: code +387/-63 with comments, tests +138, README +74/-18, plans +86.)
