@@ -189,7 +189,10 @@ function delimiterAt(text, at) {
  * so that no line it voided keeps the read: a bare word, or one wholly
  * quoted or after one backslash, up to a blank, a quote, a backslash or one
  * of `;&|<>()`, so that `'a'b` is `a` and `a\ b` is `a`. A word it cannot
- * read takes nothing (`length` 0).
+ * read takes nothing (`length` 0). It reads after `HEREDOC`'s operator, so
+ * the older reading's backtrack that took the `-` of `<<-` as the delimiter
+ * is not kept: `cat <<-;` reads no heredoc, a line the older reading voided
+ * and that a shell rejects as a syntax error.
  */
 const OLD_DELIMITER = /\\?(['"]?)([^\s'"\\;&|<>()]+)\1/y;
 function oldDelimiterAt(text, at) {
@@ -343,7 +346,8 @@ const sameHeredocs = (line) => !line.includes("<<") || JSON.stringify(readHeredo
  * Where the older reading of a heredoc's delimiter (`oldDelimiterAt`) takes
  * the line's heredocs out otherwise, the line is read that way too: both
  * readings' commands count, and the line is closed only when both are, so
- * no line the older reading voided keeps the read.
+ * no line the older reading voided keeps the read, save the `<<-` lines
+ * `oldDelimiterAt` names.
  */
 function commandTexts(line) {
   const read = scan(line);
