@@ -764,14 +764,17 @@ lets a consuming repo name the commit it pins by its version.
   such a line; the whole-word reader takes `<<-` as the operator, so it
   reads no heredoc there. A shell rejects such a line as a syntax error.
   A later slice restores the older reading.
-- **zsh's `=( )` right after a redirect keeps the read.** `cat <=(…)` and
-  `cat >=(…)` run the command inside, but the `=(` follows a `<` or `>`
-  rather than starting a word, so the scan does not read it; `cat < =(…)`,
-  with a blank, voids.
+- **zsh's `<=( )` and `>=( )` keep the read.** `cat <=(rm -rf skills)` and
+  `cat >=(rm -rf skills)` run the command inside, but the `=(` follows a
+  `<` or `>` rather than starting a word, so the scan does not read it.
+  No earlier redirect is needed; `cat < =(…)`, with a blank, voids. A
+  later slice closes this in code.
 - **Code that reaches the shell another way keeps the read**: a folder
   `cd` finds through `CDPATH` or `cdable_vars`, a bare folder name run as
-  a `cd` with `auto_cd`, a `trap`'s code (`trap 'rm -rf skills' EXIT` run
-  in the folder above `skills` keeps the read), and an `alias`'s text.
+  a `cd` with `auto_cd` (`setopt auto_cd; work/x; rm -rf ../../skills`), a
+  `trap`'s code (`trap 'rm -rf skills' EXIT`), and an `alias`'s text
+  (`alias x='rm -rf skills'; x`). Each example keeps the read when run in
+  the folder above `skills`. A later slice closes these in code.
 - **Code in a zsh glob qualifier in most words, or in a body after a
   compound command (`always`, or `if (…) { … }`), keeps the read.** A glob
   qualifier's code runs from any word, `ls *(e:'…':)`, `a=(*(e:'…':))` and

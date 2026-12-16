@@ -48,7 +48,7 @@ Where a planned line does not isolate its branch, probe in node for one that doe
 ## Routed (not built here)
 
 - **Maintainability, for ii-b1/b3:** `shell-uses.mjs` (869 lines) and `review-reads.mjs` (1271) are large, and the `=(` handling has three copies in `scan` (array word, word start, the redirect forms). No dedupe here.
-- Any code fail-open a probe finds goes to S4b-2b-ii-b1, with its node probe.
+- Any code fail-open a probe finds goes to S4b-2b-ii-b1, with its node probe. Found by this slice's probes and named in Known gaps before the review pair, as the lead ruled: `cat <=(…)`/`>=(…)` with no earlier redirect (broader than grove#53's "after a redirect" note), `trap`, `alias`, `auto_cd`, and `tmux new-session -d`.
 - **Outside the lead's scope quote, so not built here and left for the lead to route:** 2b-ii-a round 1's 20000-word `RangeError` (fails closed), whitespace delimiters (`\f`, U+00A0), `for i do cmd; done`, zsh's brace-form `case` body, and the `\UFFFFFFFF` guard row.
 
 ## Verification
