@@ -1679,6 +1679,19 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
       ["foreach's list with a read-only body", () => "foreach i (1) cat /etc/hosts; end"],
     ] as [string, (paths: ReturnType<typeof skillFolder>) => string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
       [`2b-ii-a R1 #10 a zsh short list voids its command, as at main: ${what}, run from /tmp`, (paths) => ({ before: [codexCommand(line(paths), { cwd: "/tmp" })] })]),
+    ["2b-ii-b2 rows: an eval inside eval's code is an uncounted move, with no move of its own on the line, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("eval 'eval \"cd ..\"'; eval 'eval \"cd ..\"'; eval 'eval \"cd ..\"'; rm -rf skills", { cwd: join(root, "a", "b", "c") })] })],
+    ["2b-ii-b2 rows: env's lone - is an option, so the -S after it is still read, run in its root", ({ root }) => ({ before: [codexCommand("env - -S 'rm -rf skills'", { cwd: root })] })],
+    ["2b-ii-b2 rows: a leading setting after an uncounted move is a relative word, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("for i in 1 2 3; do cd ..; done; F=x true", { cwd: join(root, "a", "b", "c") })] })],
+    ["2b-ii-b2 rows: a =( ) at the line's start runs its command, run in its root", ({ root }) => ({ before: [codexCommand("=(rm -rf skills)", { cwd: root })] })],
+    ["2b-ii-b2 rows: a heredoc operator line that leaves a quote open, closed again after the body, run in its root", ({ root }) => ({ before: [codexCommand(`cat <<EOF 'x\n'; rm -rf ${root}/skills\nEOF\n# '`, { cwd: root })] })],
+    ["2b-ii-b2 rows: an unsure delimiter, a backslash at the line's end that the older reading cannot take, run in its root", ({ root }) => ({ before: [codexCommand(`cat <<\\\\\\\nrm -rf ${root}/skills\n\\\\`, { cwd: root })] })],
+    ["2b-ii-b2 rows: foreach's name with no ( list is assigned by name, run from /tmp", () => ({ before: [codexCommand("read x < /tmp/pl; echo foreach SECONDS", { cwd: "/tmp" })] })],
+    ...([
+      ["env -C moves its command's folder", "env -C /Users/maintainer/x -S 'cat /dev/null'"],
+      ["env --chdir moves its command's folder", "env --chdir=/Users/maintainer/x -S 'cat /dev/null'"],
+      ["tmux new-session -c moves its command's folder", "tmux new-session -d -c /Users/maintainer/x 'cat /dev/null'"],
+    ] as [string, string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
+      [`2b-ii-b2 rows, over-void accepted, with a folder outside the temp folder: ${what}, run from /tmp`, () => ({ before: [codexCommand(line, { cwd: "/tmp" })] })]),
   ])("void: %s", (_what, make) => {
     expect(written(make)).toBe(true);
   });
@@ -1728,6 +1741,7 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["2b-ii-a #6 escaped conversion (a pin): known escapes around a %s format, run from /tmp", () => ({ before: [codexCommand("read x < /tmp/pl; printf '\\t%s\\n' x", { cwd: "/tmp" })] })],
     ["2b-ii-a #9 attached short option (a pin): sort -o with an unrelated absolute path attached, run from /tmp", () => ({ before: [codexCommand("sort -o/tmp/out f", { cwd: "/tmp" })] })],
     ["2b-ii-a #9 attached short option (a pin): cp -t with an absolute folder elsewhere holding the skill's name, run from /tmp", () => ({ before: [codexCommand("cp -t/tmp/skills/ce-code-review/x /tmp/y", { cwd: "/tmp" })] })],
+    ["2b-ii-b2 rows, a control: a writer of relative and /tmp/ words run from the folder above its root, as /tmp is on Linux, voids nothing by its folder alone", ({ root }) => ({ before: [codexCommand("read x < /tmp/pl; touch y", { cwd: dirname(root) })] })],
   ])("not void: %s", (_what, make) => {
     expect(written(make)).toBe(false);
   });

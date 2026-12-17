@@ -485,7 +485,7 @@ function pureMove(words, settings) {
     && inner.commands.every((command, at) => onlyMoves(command) && inner.settings[at].length === 0 && !inner.substituted[at]);
 }
 
-/** Whether a word, or its text after a `=`, is a relative path: neither absolute nor an option. */
+/** Whether a word, its text after a `=` or a short option's attached value (`withValues`), is a relative path: neither absolute nor an option. */
 const relativeWord = (word) => withValues(word).some((part) => part !== "" && !part.startsWith("-") && !isAbsolute(part));
 
 /**

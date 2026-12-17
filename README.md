@@ -496,13 +496,16 @@ also have surrounding quotes.
   (`of=/abs`, `F=/abs`), since its text before the `=` is a relative
   word. An escaped `\<<`
   starts no heredoc, a `<<` inside an unquoted heredoc's body is text, so a
-  `$( )` behind it is read, and zsh's `=( )` runs its commands. A heredoc's
+  `$( )` behind it is read, and zsh's `=( )` runs its commands where it
+  starts a word, though not right after a `<` or `>` (`<=(…)`), which Known
+  gaps names. A heredoc's
   delimiter is its whole word, quotes and backslashes removed (`true"X"` is
   `trueX`, `'a'b` is `ab`), any quoted part making the body literal, and
   one the gate cannot read (an unclosed quote, a `$`, a backtick) voids.
   The older reading of a delimiter (a bare word, or one wholly quoted, so
   `'a'b` is `a`) is kept beside it, and the line voids when either reading
-  does; an operator line that runs on past its delimiter, by a trailing
+  does, save the older reading's `-` of `<<-` taken as a delimiter, which
+  Known gaps names; an operator line that runs on past its delimiter, by a trailing
   backslash or an open quote, voids too. A
   `<(`, `>(` or word-starting `=(` inside an array's words runs its
   commands, as `$( )` there does, and an array word that starts with `[`
@@ -515,7 +518,10 @@ also have surrounding quotes.
   `typeset`-family command or another builtin on the gate's list that sets
   a named parameter,
   `printf`'s or `print`'s `-v` name, `getopts`' name and `foreach`'s
-  variable, as in `read SECONDS`; `git status` and `echo SECONDS` do not; since
+  variable, as in `read SECONDS`; `git status` and `echo SECONDS` do not.
+  The test reads every command's words, read-only ones too, so
+  `grep "status=" f` and `COLUMNS=200 git log` void, an accepted over-void.
+  Since
   modules and startup files can add integers, an all-caps setting whose
   value is no plain literal path or string voids as well (`FOO='x y'`). In
   zsh's short `for i (1 2 3) cmd` (and `select`), the body after the list
@@ -723,31 +729,63 @@ lets a consuming repo name the commit it pins by its version.
   own tail (`SKILL.md`) or starts with the folder's trailing names, such as
   `<skill>/references/x.md` or `skills/<skill>/references/x.md`, is caught.
 - **Other commands that run a code string keep the read.** Only `eval`,
-  `env -S`, `su -c`, `flock -c`, `watch` and tmux's `new-session` are read
-  as running code; `script -c`, `runuser -c`, `sg`, and tmux's `run-shell`,
-  `if-shell` and `send-keys` are not. A writer in their code keeps the read
+  `env -S`, `su -c`, `flock -c`, `watch`, tmux's own `-c` and tmux's
+  `new-session` are read as running code; `script -c`, `runuser -c`, `sg`,
+  and tmux's `run-shell`, `if-shell` and `send-keys` are not. A writer in their code keeps the read
   from any folder when it names the skill's file by absolute path, and from
   a folder above the skill's, such as the one above `skills`, when it names
-  it relatively.
+  it relatively. tmux's `new-session` with no command runs tmux's
+  default-command, which the gate cannot see, so `tmux new-session -d`
+  keeps the read too.
 - **An integer assigned where the gate does not see it keeps the read: an
   unlisted integer given a bare name, a special set by a `for` or `select`
   header, or a special given to an assigner off the gate's list.**
   Assigning an integer evaluates its value as arithmetic, so with
   `typeset -i FOO` from a startup file, `read x < f; FOO=x` runs what `x`
   holds; the all-caps fallback voids only a value with other characters
-  than a plain literal's. So does an integer special set by a `for` or
-  `select` header (`for SECONDS in x`), whose variable is read as no word,
-  or given by bare name to a command that sets a named parameter but is
-  not on the gate's list.
+  than a plain literal's. An integer special set by a `for` or `select`
+  header (`for SECONDS in x`), whose variable is read as no word, keeps
+  the read as well, as does one given by bare name to a command that sets
+  a named parameter but is not on the gate's list.
 - **The all-caps fallback leaves an arithmetic-operator value and lowercase
   integer names open.** Its plain-literal characters include `+`, `=`, `%`
-  and `-`, and it tests only all-caps names, so `read x < f; FOO=x+0`, or a
-  lowercase integer declared outside the special list, keeps the read.
-- **Code in a zsh glob qualifier in any word, or in a body after a compound
-  command (`always`, or `if (…) { … }`), keeps the read.** A glob
-  qualifier's code runs from any word, `ls *(e:'…':)`, `a=(*(e:'…':))` and
-  a `for … in` list's among them, where the scan drops it or a read-only
-  command keeps it, and
+  and `-`, and it tests only all-caps names. So with `typeset -i FOO` from a
+  startup file, `read x < f; FOO=x+0` keeps the read, and so does
+  `read x < f; foo=x` with a lowercase integer `foo` declared outside the
+  special list. A `typeset -i` on the line itself already voids. A later
+  slice closes this in code.
+- **A stdin interpreter behind a wrapper keeps the read.** An interpreter
+  given `-` or no script runs its input, which the gate cannot see, but
+  only a first-word interpreter is caught: `python3 - < f` voids, while
+  `command python3 - < f` and `timeout 60 bash < f` keep the read. A later
+  slice closes this in code.
+- **A `<<-` read with `-` as its delimiter keeps the read.** Where no word
+  follows `<<-`, the older delimiter reading took its `-` as the delimiter,
+  so a read such as `cat <<-;true` with a line `-` after it, or `cat <<-;`
+  with the lines `hi` and ` -` after it, voided. The whole-word reader takes
+  `<<-` as the operator, so it reads no heredoc there and such a read keeps
+  it. Each is a syntax error at line 1 in bash, zsh and sh, so nothing
+  runs. A later slice restores the older reading.
+- **zsh's `<=( )` and `>=( )` keep the read.** `cat <=(rm -rf skills)` and
+  `cat >=(rm -rf skills)` run the command inside, but the `=(` follows a
+  `<` or `>` rather than starting a word, so the scan does not read it.
+  No earlier redirect is needed; `cat < =(…)`, with a blank, voids. A
+  later slice closes this in code.
+- **Code that reaches the shell another way keeps the read**: a folder
+  `cd` finds through `CDPATH` or `cdable_vars`, a bare folder name run as
+  a `cd` with `auto_cd` (`setopt auto_cd; work/x; rm -rf ../../skills`), a
+  `trap`'s code (`trap 'rm -rf skills' EXIT`), and an `alias`'s text
+  (`alias x='rm -rf skills'; x`). Each example keeps the read when run in
+  the folder above `skills`. A later slice takes up the forms set on the
+  line itself; state from a startup file stays outside what the gate can
+  see.
+- **Code in a zsh glob qualifier in most words, or in a body after a
+  compound command (`always`, or `if (…) { … }`), keeps the read.** A glob
+  qualifier's code runs from any word, `ls *(e:'…':)`,
+  `a=(*(e:'…':)); true` and a `for … in` list's among them, where the scan
+  drops it or a read-only command keeps it. Some such lines void on another
+  test: a short `for`, `select` or `foreach` list voids its line, and so
+  does `a=(*(e:'…':))` with nothing after it. And
   `{ …; } always { … }` and `if (true) { … }` run a body the scan reads as
   no command.
 - **A shell's `-c` re-parse voids more than it runs.** It also reads the
