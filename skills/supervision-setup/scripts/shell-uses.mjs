@@ -191,8 +191,9 @@ function delimiterAt(text, at) {
  * of `;&|<>()`, so that `'a'b` is `a` and `a\ b` is `a`. A word it cannot
  * read takes nothing (`length` 0). It reads after `HEREDOC`'s operator, so
  * the older reading's backtrack that took the `-` of `<<-` as the delimiter
- * is not kept: `cat <<-;` reads no heredoc, a line the older reading voided
- * and that a shell rejects as a syntax error.
+ * is not kept: `cat <<-;true` with a line `-` after it reads no heredoc, a
+ * read the older reading voided, and a syntax error at line 1 in a shell,
+ * so nothing runs.
  */
 const OLD_DELIMITER = /\\?(['"]?)([^\s'"\\;&|<>()]+)\1/y;
 function oldDelimiterAt(text, at) {

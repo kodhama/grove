@@ -759,11 +759,13 @@ lets a consuming repo name the commit it pins by its version.
   only a first-word interpreter is caught: `python3 - < f` voids, while
   `command python3 - < f` and `timeout 60 bash < f` keep the read. A later
   slice closes this in code.
-- **A `<<-` read with `-` as its delimiter keeps the read.** The older
-  delimiter reading took the `-` of `cat <<-;` as the delimiter and voided
-  such a line; the whole-word reader takes `<<-` as the operator, so it
-  reads no heredoc there. A shell rejects such a line as a syntax error.
-  A later slice restores the older reading.
+- **A `<<-` read with `-` as its delimiter keeps the read.** Where no word
+  follows `<<-`, the older delimiter reading took its `-` as the delimiter,
+  so a read such as `cat <<-;true` with a line `-` after it, or `cat <<-;`
+  with the lines `hi` and ` -` after it, voided. The whole-word reader takes
+  `<<-` as the operator, so it reads no heredoc there and such a read keeps
+  it. Each is a syntax error at line 1 in bash, zsh and sh, so nothing
+  runs. A later slice restores the older reading.
 - **zsh's `<=( )` and `>=( )` keep the read.** `cat <=(rm -rf skills)` and
   `cat >=(rm -rf skills)` run the command inside, but the `=(` follows a
   `<` or `>` rather than starting a word, so the scan does not read it.
@@ -774,13 +776,16 @@ lets a consuming repo name the commit it pins by its version.
   a `cd` with `auto_cd` (`setopt auto_cd; work/x; rm -rf ../../skills`), a
   `trap`'s code (`trap 'rm -rf skills' EXIT`), and an `alias`'s text
   (`alias x='rm -rf skills'; x`). Each example keeps the read when run in
-  the folder above `skills`. A later slice closes these in code.
+  the folder above `skills`. A later slice takes up the forms set on the
+  line itself; state from a startup file stays outside what the gate can
+  see.
 - **Code in a zsh glob qualifier in most words, or in a body after a
   compound command (`always`, or `if (…) { … }`), keeps the read.** A glob
-  qualifier's code runs from any word, `ls *(e:'…':)`, `a=(*(e:'…':))` and
-  a `for … in` list's among them, where the scan drops it or a read-only
-  command keeps it; only a short `for`, `select` or `foreach` list voids
-  its line. And
+  qualifier's code runs from any word, `ls *(e:'…':)`,
+  `a=(*(e:'…':)); true` and a `for … in` list's among them, where the scan
+  drops it or a read-only command keeps it. Some such lines void on another
+  test: a short `for`, `select` or `foreach` list voids its line, and so
+  does `a=(*(e:'…':))` with nothing after it. And
   `{ …; } always { … }` and `if (true) { … }` run a body the scan reads as
   no command.
 - **A shell's `-c` re-parse voids more than it runs.** It also reads the

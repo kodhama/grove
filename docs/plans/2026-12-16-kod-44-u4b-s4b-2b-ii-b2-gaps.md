@@ -55,6 +55,22 @@ Where a planned line does not isolate its branch, probe in node for one that doe
 
 `npm run typecheck`, then `npx vitest run test/supervision-*.test.ts` (foreground). Never the whole suite; no timeout changes. A red that also fails at `cc43648` is pre-existing: reported, not fixed.
 
+## Rows shown red (hand-back)
+
+From review round 1's testing pass, at `fb9e0e1`: each mutation was applied in a scratch clone and reverted, and each failed only the rows named.
+
+- `eval` in `eval`: `movesIn`'s `isMove(word) || isEval(word)` to `isMove(word)`; its row red.
+- env's lone `-`: `runnerOptions`' `if (word === "-" && dash) continue;` deleted; its row red.
+- Leading setting: `[...settings[at], ...words.slice(1)]` to `[...words.slice(1)]`; its row red.
+- `=(` at line start: `i === 1 ||` dropped from `scan`'s word-starting `=(` branch; its row red.
+- `continues()` open quote: `return quote !== ""` to `return false`; its row red.
+- Row 1581: `delimiterAt`'s `sure = false` dropped in the line-end branch; its row red.
+- foreach mask: `assignedNames`' foreach branch to `return []`; its row red.
+- `env -C`/`--chdir` twins: `codeOf`'s `C` option check deleted; both env rows red, the tmux row green.
+- tmux `-c` twin: `codeOf`'s tmux `-c` test dropped; the tmux row red, both env rows green.
+- Short loop body: `scan`'s list close `next()` made a no-op; both `shellUses` rows red.
+- The `/tmp` cwd control: a pin with no branch, so no mutation.
+
 ## Void rate (hand-back)
 
 **Rows/docs only: expect 82/733 unchanged.** No code path changes, so no read changes verdict; the lead measures at the head beside `cc43648`.

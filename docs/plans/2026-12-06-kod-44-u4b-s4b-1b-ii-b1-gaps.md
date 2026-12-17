@@ -102,7 +102,7 @@ Two of GRO-91's shell-reader forms still hide a writer at 20d1135 and are named 
 Also deferred: the D2 OR, O11's two `source` residuals and refusing `source` under `--checkout` go to the trust-form slice; the `commandTexts` wrapper inlining goes to the credit slice.
 
 2a's review round 1 found two more, for the slice after 2a:
-- **E1** Assigning a zsh integer special such as `SECONDS=x` evaluates arithmetic, so `read x < f; SECONDS=x` keeps the read. (Later: closed by S4b-2b-ii-a #4, `docs/plans/2026-12-14-kod-44-u4b-s4b-2b-ii-a-gaps.md`; its residue, an arithmetic-operator value such as `FOO=x+0` and lowercase integer names, goes to S4b-2b-ii-b1.)
+- **E1** Assigning a zsh integer special such as `SECONDS=x` evaluates arithmetic, so `read x < f; SECONDS=x` keeps the read. (Later: S4b-2b-ii-a #4 closed the listed specials, `docs/plans/2026-12-14-kod-44-u4b-s4b-2b-ii-a-gaps.md`; the rest, an arithmetic-operator value such as `FOO=x+0` and lowercase integer names, is under README Known gaps, for S4b-2b-ii-b1.)
 - **E2** A stdin interpreter behind a wrapper (`command python3 - < f`, `timeout 60 bash < f`) keeps the read. Only a first-word interpreter given `-` or no script is caught. (Later: routed to S4b-2b-ii-b1, named in README Known gaps; `docs/plans/2026-12-16-kod-44-u4b-s4b-2b-ii-b2-gaps.md`.)
 
 ## Open (conservative choice taken)

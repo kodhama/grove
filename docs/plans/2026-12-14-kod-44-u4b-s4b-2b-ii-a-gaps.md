@@ -56,7 +56,7 @@ For the lead: zsh glob qualifiers that run code inside dropped text (`a=(*(e:'â€
 
 Each fix is fail-closed against main `6c85814`: on no line does the head void less than main.
 
-(Correction, S4b-2b-ii-b2: not quite, and the "main's delimiter reading is kept" below is not in full. #2 (4e64d43) dropped main's `<<-` backtrack, which read the `-` as a delimiter, so a line such as `cat <<-;` voided at main and keeps the read at the head. A shell rejects such lines as a syntax error. Restoring the backtrack goes to S4b-2b-ii-b1; README Known gaps names it.)
+(Correction, S4b-2b-ii-b2: not quite, and the "main's delimiter reading is kept" below is not in full. #2 (4e64d43) dropped main's `<<-` backtrack, which read the `-` as a delimiter, so a read such as `cat <<-;true` with a line `-` after it, or `cat <<-;` with the lines `hi` and ` -` after it, voided at main and keeps the read at the head (`cat <<-;` alone keeps it at both). Each is a syntax error at line 1 in bash, zsh and sh, so nothing runs. Restoring the backtrack goes to S4b-2b-ii-b1; README Known gaps names it.)
 
 | Finding | Fix | Commit |
 | --- | --- | --- |
