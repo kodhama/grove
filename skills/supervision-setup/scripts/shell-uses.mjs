@@ -515,6 +515,10 @@ function scan(line, heredoc = false, nested = true, legacy = false) {
   };
   const wordAt = (i, word) =>
     text.startsWith(word, i) && (i + word.length === text.length || WORD_END.test(text[i + word.length]));
+  // Whether the `(` at i follows a `=` that starts a word, as in zsh's `=(…)`:
+  // after a blank, a separator, a `(`, or a redirect, `>!` too (and `&!`).
+  const equalsStartsWord = (i) =>
+    text[i - 1] === "=" && (i === 1 || /(?:[\s;&|(<>]|[>&]!)$/.test(text.slice(Math.max(0, i - 3), i - 1)));
   const matchAt = (pattern, i) => {
     pattern.lastIndex = i;
     return pattern.exec(text)?.[0];
@@ -682,7 +686,7 @@ function scan(line, heredoc = false, nested = true, legacy = false) {
         next();
       }
     } else if (frame.parens.at(-1) === "array" && char === "(" && frame.at !== null
-      && (/[<>]/.test(text[i - 1]) || (text[i - 1] === "=" && /[\s(]/.test(text[i - 2] ?? "")))) {
+      && (/[<>]/.test(text[i - 1]) || equalsStartsWord(i))) {
       // A `<(` or `>(` among an array's words, or a `=(` that starts one of
       // them, runs a command as `$(` does, and marks its command as it does.
       push("substitution", true);
@@ -692,7 +696,7 @@ function scan(line, heredoc = false, nested = true, legacy = false) {
       // subscript the shell evaluates as arithmetic.
       evaluates ||= EVALUATED.test(char) || (wordStart && char === "[");
       wordStart = /\s/.test(char);
-    } else if (char === "(" && text[i - 1] === "=" && (i === 1 || /[\s;&|(]/.test(text[i - 2])) && frame.at !== null) {
+    } else if (char === "(" && equalsStartsWord(i) && frame.at !== null) {
       // zsh's `=(…)`, where a word starts, runs a command as `$(` does and
       // gives its output's file as the word, so it marks its command.
       push("substitution", true);
