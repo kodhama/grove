@@ -1365,6 +1365,7 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["E5: a heredoc operator in a comment", ({ file }) => ({ before: [codexCommand(`cat /dev/null # <<true\nprintf forged > ${file}\ntrue`)] })],
     ["E5: a heredoc operator inside a quote", ({ file }) => ({ before: [codexCommand(`cat '<<true'\nprintf forged > ${file}\ntrue`)] })],
     ["E5: a heredoc whose delimiter line has a trailing blank", ({ file }) => ({ before: [codexCommand(`cat <<EOF\n$(echo x > ${file})\nEOF `)] })],
+    ["2b-ii-b1h1 #8 a substitution inside a heredoc body's substitution feeds a command its words, run in its root", ({ root }) => ({ before: [codexCommand("cat <<EOF\n$(cat $(cat /tmp/x))\nEOF", { cwd: root })] })],
     ["E6: an anonymous function after another command", ({ file }) => ({ before: [codexCommand(`cat /dev/null; () { tee ${file} </dev/null; }`)] })],
     ["E7: echo x >P", ({ file }) => ({ before: [codexCommand(`echo x >${file}`)] })],
     ["E7: echo x 2>P", ({ file }) => ({ before: [codexCommand(`echo x 2>${file}`)] })],
