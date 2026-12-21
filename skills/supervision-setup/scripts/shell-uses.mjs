@@ -469,7 +469,8 @@ function scan(line, heredoc = false, nested = true, legacy = false) {
   // `parens` holds each open `(`: a subshell's or a word's, such as an
   // array's. `cases` holds one entry per open `case`: its state, "word"
   // until its `in`, then "pattern" up to a pattern's `)`, then "body" up to
-  // its `;;`; the paren depth it opened at; whether a pattern starts at the
+  // its `;;`; where its subject starts (`at`);
+  // the paren depth it opened at; whether a pattern starts at the
   // next word; and its extglob depth. `command` says a command starts at
   // the next word, `skip` that the text up to the next separator belongs to
   // no command, `arithmetic` that a `((` there opens arithmetic, as after a
@@ -565,6 +566,9 @@ function scan(line, heredoc = false, nested = true, legacy = false) {
       return 4;
     }
     if (atDepth && openCase.state === "word") {
+      // The first word is the subject: one spelled `in` is read as the
+      // header's. After it, a `{` opens zsh's brace form, which is not read.
+      unsure ||= BLANKS.test(text.slice(openCase.at, i)) ? wordAt(i, "in") : text[i] === "{";
       if (!wordAt(i, "in")) return 0;
       Object.assign(openCase, { state: "pattern", patternStart: true });
       return 2;
@@ -594,7 +598,7 @@ function scan(line, heredoc = false, nested = true, legacy = false) {
       return 2;
     }
     if (wordAt(i, "case")) {
-      frame.cases.push({ state: "word", depth: frame.parens.length, patternStart: false, extglob: 0 });
+      frame.cases.push({ state: "word", at: i + 4, depth: frame.parens.length, patternStart: false, extglob: 0 });
       ended(frame);
       return 4;
     }

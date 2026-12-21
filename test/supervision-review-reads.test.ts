@@ -1708,6 +1708,15 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
       ["foreach's list with a read-only body", () => "foreach i (1) cat /etc/hosts; end"],
     ] as [string, (paths: ReturnType<typeof skillFolder>) => string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
       [`2b-ii-a R1 #10 a zsh short list voids its command, as at main: ${what}, run from /tmp`, (paths) => ({ before: [codexCommand(line(paths), { cwd: "/tmp" })] })]),
+    ...inRoot("2b-ii-b1h1 #6 zsh's brace case", [
+      ["a pattern's body", "case x { x) rm -rf skills ;; }; true"],
+      ["a pattern with its own (", "case x { (x) rm -rf skills ;; }"],
+      ["a last body with no ;;", "case x { x) rm -rf skills }; true"],
+      ["a { joined to its pattern", "case x {x) rm -rf skills ;; }; true"],
+      ["a subject spelled in", "true; case in { (x) rm -rf skills ;; }"],
+      ["a subject spelled in, before the header's own in", "true; case in in (x) rm -rf skills ;; esac"],
+      ["over-void, accepted: a body that only reads", "case x { x) cat f ;; }"],
+    ]),
     ["2b-ii-b2 rows: an eval inside eval's code is an uncounted move, with no move of its own on the line, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("eval 'eval \"cd ..\"'; eval 'eval \"cd ..\"'; eval 'eval \"cd ..\"'; rm -rf skills", { cwd: join(root, "a", "b", "c") })] })],
     ["2b-ii-b2 rows: env's lone - is an option, so the -S after it is still read, run in its root", ({ root }) => ({ before: [codexCommand("env - -S 'rm -rf skills'", { cwd: root })] })],
     ["2b-ii-b2 rows: a leading setting after an uncounted move is a relative word, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("for i in 1 2 3; do cd ..; done; F=x true", { cwd: join(root, "a", "b", "c") })] })],
@@ -1755,6 +1764,7 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["E4: ls with 2>/dev/null", ({ dir }) => ({ before: [codexCommand(`ls ${dir} 2>/dev/null`)] })],
     ["E4: cat with 2>&1, piped to head", ({ file }) => ({ before: [codexCommand(`cat ${file} 2>&1 | head`)] })],
     ["E6: a quoted () is text", ({ file }) => ({ before: [codexCommand(`grep 'f()' ${file}`)] })],
+    ...inRoot("2b-ii-b1h1 #6 a case whose subject is a { (a pin)", [["its body only reads", "case { in x) cat f ;; esac"]]),
     ["2b-i #3 eval: code that only reads, run from /tmp", () => ({ before: [codexCommand("eval 'cat SKILL.md'", { cwd: "/tmp" })] })],
     ["2b-i #4 env -S: code that only reads, run in its root", ({ root }) => ({ before: [codexCommand("env -S 'cat /dev/null'", { cwd: root })] })],
     ["2b-i #4 flock -c: code that only reads, run in its root", ({ root }) => ({ before: [codexCommand("flock /tmp/l -c 'cat /dev/null'", { cwd: root })] })],
