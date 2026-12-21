@@ -503,11 +503,14 @@ also have surrounding quotes.
   one the gate cannot read (an unclosed quote, a `$`, a backtick) voids. So
   does one the shell may read longer than the gate: a `(` follows it
   (`<<E(x)`, all of it the delimiter in zsh), or it stops at a blank other
-  than a space, a tab or a newline, so any heredoc with CRLF line ends
-  voids, an accepted over-void. A `<<-` with no word after it voids as well,
-  which is more than main voided before (a bare `cat <<-;` too); bash, zsh
-  and sh each reject it, but a quoted one voids with it (`grep "<<-;" f`),
-  an accepted over-void.
+  than a space, a tab or a newline (a CRLF heredoc voids where a `\r` comes
+  right after the delimiter, or ends the closing line). A `<<-` with no word
+  after it voids as well, which is more than the older reading voided (a bare
+  `cat <<-;` too); bash, zsh and sh each reject it. Accepted over-voids: a
+  `<<` then a `(` in quotes (`git log -S '1<<(n)'`) or in an unquoted
+  heredoc's body (`cout << (a+b);`), and such a `<<-` in either or in a
+  comment. An unquoted body left open voids: a lone backtick or an unclosed
+  `$(`, an accepted over-void, or a `$(` whose `)` a `case` or comment takes.
   The older reading of a delimiter (a bare word, or one wholly quoted, so
   `'a'b` is `a`) is kept beside it, and the line voids when either reading
   does; an operator line that runs on past its delimiter, by a trailing
@@ -532,10 +535,10 @@ also have surrounding quotes.
   zsh's short `for i (1 2 3) cmd` (and `select`), the body after the list
   is read as a command, and the line counts as a loop; the list voids the
   line, as does zsh's `foreach` with its list, since a glob qualifier in it
-  can run code. A header that hides its body from the gate voids the line,
-  even when the body only reads, an accepted over-void: a `for` or `select`
-  with a `do` or a `{` after its variable and no `in` (`for i do …`,
-  `for i { … }`), zsh's brace `case` (`case x { x) … }`), and a `case` whose
+  can run code. Three headers that hide their body void the line, even when
+  the body only reads, an accepted over-void: a `for` or `select` with no
+  `in` and a `do` or a `{` after its variable, no `;` or newline before it
+  (`for i do …`), zsh's brace `case` (`case x { x) … }`), and a `case` whose
   subject is the word `in`. A line's length alone voids nothing, but more
   than 64 `env` commands inside one another, or more than 64 `new-session`
   words after a `tmux`, void. A skill may be
@@ -779,14 +782,33 @@ lets a consuming repo name the commit it pins by its version.
   line itself; state from a startup file stays outside what the gate can
   see.
 - **Code in a zsh glob qualifier in most words, or in a body after a
-  compound command (`always`, or `if (…) { … }`), keeps the read.** A glob
+  compound command (`always`, or an `if`, `while` or `until` with a `( … )`
+  condition and no `;` before its `{`, `then` or `do`), keeps the read.** A glob
   qualifier's code runs from any word, `ls *(e:'…':)`,
   `a=(*(e:'…':)); true` and a `for … in` list's among them, where the scan
   drops it or a read-only command keeps it. Some such lines void on another
   test: a short `for`, `select` or `foreach` list voids its line, and so
   does `a=(*(e:'…':))` with nothing after it. And
   `{ …; } always { … }` and `if (true) { … }` run a body the scan reads as
-  no command.
+  no command, as do `if (true) then rm -rf skills; fi`, which bash runs too,
+  and `while (true) do …` (the same form, not run). A later slice takes these
+  bodies up.
+- **Loop headers and keywords the reader does not follow keep the read.** A
+  loop with no `in` runs its body when the shell has positional arguments.
+  zsh runs, and bash rejects, a reserved word right after the variable
+  (`for i time rm -rf skills; true`; also `!`, `repeat` and `if`), a setting
+  or a redirect there (`for i a=1 rm …; true`, `for i </dev/null rm …; true`)
+  and, once a choice is read (not confirmed), `select i rm …; true`. Both run
+  a keyword a backslash-newline (`\⏎`) splits or follows: `for i d\⏎o rm …;
+  done; true`, `for i do\⏎ rm …; done; true`, `case x in\⏎ x) rm … ;; esac`.
+  A later slice takes these up.
+- **zsh's `=( )` in other places keeps the read**, and zsh, not bash, runs it:
+  after a `case` pattern's `)` (`case x in x)=(rm -rf skills) ;; esac`), after
+  `<&-` (`cat <&-=(…)`), inside a word's `{ }` (`cat {x,=(…)}`), and as a
+  setting's value (`x==(rm -rf skills); true`). A later slice takes these up.
+- **A `#` after a blank other than a space, a tab or a newline is read as a
+  comment.** In `cat f\r#x; rm -rf skills` (`\r` a carriage return) zsh and bash
+  keep `\r#x` in the word and run the `rm`. A later slice takes this up.
 - **A shell's `-c` re-parse voids more than it runs.** It also reads the
   `$0` and positional words after the code as code, so
   `bash -c 'cat /dev/null' test` voids.

@@ -8,12 +8,12 @@ base: b683b00 (version bump over main 02e2e44)
 
 # S4b-2b-ii-b1 half 1 gaps: the shell shapes the reader misses, as ruled
 
-**Buildable with this file; scope and directions are settled.** Fail-closed only: a fix may void more, never less, but for #7, whose lines threw. A shape is voided rather than parsed, through the flags `scan` already has (`unsure`, `evaluates`). Each fix is its own commit (code and its rows), in this order, revertible alone. Out: everything in half 2 (`FOO=x+0`, E2, `sed -f`/`awk -f`, `sudo -s`/`-i`, tmux, `trap`/`alias`/`auto_cd`/`CDPATH`, current-folder writers, the `\UFFFFFFFF` row), a dedupe of the `=(` copies, file sizes, the credit. A new fail-open found on the way is named in the hand-back, not built.
+**Buildable with this file; scope and directions are settled.** Fail-closed only: a fix may void more, never less, but for #7, whose lines threw. A shape is voided rather than parsed, through the flags `scan` already has (`unsure`, `evaluates`). Each fix is its own commit (code and its rows), in this order, revertible alone but for #1, whose line a later refactor edits. Out: everything in half 2 (`FOO=x+0`, E2, `sed -f`/`awk -f`, `sudo -s`/`-i`, tmux but for #7's cap, `trap`/`alias`/`auto_cd`/`CDPATH`, current-folder writers, the `\UFFFFFFFF` row), a dedupe of the `=(` copies, file sizes, the credit. A new fail-open found on the way is named in the hand-back, not built.
 
 ## Fixes (code in `skills/supervision-setup/scripts/`, `shell-uses.mjs` unless named)
 
-- **#1 `<<-` with no word (`readHeredocs`).** Where the delimiter after a `<<-` has length 0, the line is `unsure`. This voids more than main did: a bare `cat <<-;` too, which main never voided. It fails closed, and bash, zsh and sh all reject a bare `<<-` line at line 1, so no working command is lost. The `oldDelimiterAt` and `commandTexts` comments that name the dropped backtrack follow.
-- **#2 `<<E(x)` (`delimiterAt`, `readHeredocs`).** zsh reads `E(x)` as the whole delimiter, and `(x)` in `<< (x)`. An unquoted `(` where the delimiter's text stops, empty or not, makes the line `unsure`. A `)` still ends the word.
+- **#1 `<<-` with no word (`readHeredocs`).** Where the delimiter after a `<<-` has length 0, the line is `unsure`. This voids more than the older reading did: a bare `cat <<-;` too. bash, zsh and sh all reject a bare `<<-` line at line 1, but a working line that holds one as text voids with it, an accepted over-void: in quotes (`grep "<<-;" f`), in a comment, or in an unquoted heredoc's body. The `oldDelimiterAt` and `commandTexts` comments that name the dropped backtrack follow.
+- **#2 `<<E(x)` (`delimiterAt`, `readHeredocs`).** zsh reads `E(x)` as the whole delimiter, and `(x)` in `<< (x)`. An unquoted `(` where the delimiter's text stops, empty or not, makes the line `unsure`. A `)` still ends the word. Accepted over-voids: a `<<` then a `(` in quotes (`git log -S '1<<(n)'`) or in an unquoted heredoc's body (`cout << (a+b);`).
 - **#3 Whitespace in a delimiter (the same place).** The shell ends the word at a space, tab or newline only, so any other blank that stops it (`\f`, `\v`, `\r`, U+00A0) makes the line `unsure`. The class itself stays: narrowing it voids less where three readings differ (`cat <<'a'b\fX` with lines `ab`, `rm -rf skills`, `a`, `ab\fX`). In #2 and #3 the heredoc is still taken out as today, since leaving it in would make `shellUses` count its body's lines as commands.
 - **#4 `=(` after a redirect (`scan`).** One test for "a `=` that starts a word" covers a `<`, a `>` and the `!` of `>!` or `&!` before it, for the word-start branch and the array branch. The branches stay three.
 - **#5 `for`/`select` headers (`reserved`).** The first word after `for` is the variable, even `in`, so a `(` list after it is a list; a backslash-newline before it is no word. Past it and before an `in`, a `do`, or a `{` character where a word starts (zsh needs no blank after it), makes the line `unsure`. zsh runs these bodies; that is why they void.
@@ -38,7 +38,7 @@ Each red-first row is run failing before its fix. After green, that fix's code a
 
 ## Docs (#9, one `docs:` commit, README only)
 
-- Write-guard text: a clause per rule in the sentence it belongs to, naming the over-voids (a bare `<<-`, a CRLF heredoc, brace `case`, the caps). It says #1 voids more than main, never that it restores a reading.
+- Write-guard text: a clause per rule in the sentence it belongs to, naming the over-voids (a bare `<<-`, `<<` then `(`, a CRLF heredoc where a `\r` comes right after the delimiter or ends the closing line, brace `case`, the caps). It says #1 voids more than the older reading did, never that it restores a reading.
 - Known gaps: the `<<-` and `<=( )`/`>=( )` bullets go, and so do the sentences that point at them. Half 2's bullets stay.
 
 ## Verification
@@ -47,5 +47,11 @@ Each red-first row is run failing before its fix. After green, that fix's code a
 - Probes run in node only, never a shell on a probe line. 40 or more varied lines run through base and head: none may void at the base and keep at the head, but for #7's.
 
 **Void rate (the caller measures it):** each fix's commit is named in the hand-back, so it can be archived alone and measured beside `b683b00`, then at the final head. Expect it to rise or stay, never fall.
+
+## Review round 1
+
+- **Fixed:** (1) a heredoc body the scan leaves open voids, which #4 had let keep; (2) #7's tmux cap counts distinct places, so 64 keeps; (3) an escaped redirect starts no `=( )`; (4) a bare `<<-` no longer doubles the work at each nested heredoc level: the older reading is skipped where it adds nothing; (5) rows for a heredoc piped on.
+- **Routed to a later slice, in README's Known gaps:** a body after an `if`, `while` or `until` with a `( … )` condition; loop headers and split keywords; `=( )` in other places; a `#` after an odd blank.
+- **Routed, no Known-gaps line:** the spread in `transcript-uses.mjs`.
 
 **Size (estimate):** code 60 changed lines or fewer, tests ~70, README ~25 net, this plan 60.
