@@ -665,6 +665,12 @@ describe("a line that is only a substitution", () => {
   });
 });
 
+describe("a heredoc with CRLF line ends (S4b-2b-ii-b1h1 #3)", () => {
+  it("names no line of the body as a use, though the line voids for the write guard (a pin)", () => {
+    expect(clisOf("cat <<EOF\r\ngh pr view 12\r\nEOF\r")).toEqual(["cat"]);
+  });
+});
+
 describe("zsh's short for and select (S4b-2b-ii-b2 rows)", () => {
   it("names the body after the ( list as a use, though the list voids the line for the write guard", () => {
     expect(clisOf("for i (1) git status")).toEqual(["git"]);

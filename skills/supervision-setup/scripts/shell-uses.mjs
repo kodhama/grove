@@ -410,6 +410,9 @@ function readHeredocs(line, legacy = false) {
         unsure = true;
         continue;
       }
+      // Only a space, a tab or the line's end ends the word in a shell: at any
+      // other blank (`\r`, `\f`, U+00A0) the shell's word is longer.
+      unsure ||= /^[^\S \t]/.test(rest);
       if (delimiter.length === 0) continue;
       const { word, quoted } = delimiter;
       const taken = text.slice(operator.index, operator.index + opener.length + delimiter.length);

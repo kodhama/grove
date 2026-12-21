@@ -1698,6 +1698,13 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["2b-ii-b2 rows: a =( ) at the line's start runs its command, run in its root", ({ root }) => ({ before: [codexCommand("=(rm -rf skills)", { cwd: root })] })],
     ["2b-ii-b2 rows: a heredoc operator line that leaves a quote open, closed again after the body, run in its root", ({ root }) => ({ before: [codexCommand(`cat <<EOF 'x\n'; rm -rf ${root}/skills\nEOF\n# '`, { cwd: root })] })],
     ["2b-ii-b2 rows: an unsure delimiter, a backslash at the line's end that the older reading cannot take, run in its root", ({ root }) => ({ before: [codexCommand(`cat <<\\\\\\\nrm -rf ${root}/skills\n\\\\`, { cwd: root })] })],
+    ...inRoot("2b-ii-b1h1 #3 a blank that ends no word in a shell", [
+      ...[["a form feed", "\f"], ["a vertical tab", "\v"], ["a carriage return", "\r"], ["a no-break space", "\u00a0"]].map(([what, blank]): [string, string] =>
+        [`${what} inside the delimiter`, `cat <<E${blank}X\nE${blank}X\nrm -rf skills\nE`]),
+      ["a carriage return at the delimiter's end", "cat <<E\r\nE\r\nrm -rf skills\nE"],
+      ["a heredoc with CRLF line ends (a pin: its trimmed end line already voids)", "cat <<E\r\nhi\r\nE\r"],
+      ["three readings that end the body at three lines (a pin)", "cat <<'a'b\fX\nab\nrm -rf skills\na\nab\fX"],
+    ]),
     ["2b-ii-b2 rows: foreach's name with no ( list is assigned by name, run from /tmp", () => ({ before: [codexCommand("read x < /tmp/pl; echo foreach SECONDS", { cwd: "/tmp" })] })],
     ...([
       ["env -C moves its command's folder", "env -C /Users/maintainer/x -S 'cat /dev/null'"],
