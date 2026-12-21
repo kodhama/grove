@@ -1688,6 +1688,16 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["2b-ii-a #10 zsh short for (a pin: a line with no other command already voids), run in its root", ({ root }) => ({ before: [codexCommand("for i (1) rm -rf skills", { cwd: root })] })],
     ["2b-ii-a #10 zsh short for: a body's cd .. is an uncounted move, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("for i (1 2 3) cd ..; rm -rf skills", { cwd: join(root, "a", "b", "c") })] })],
     ["2b-ii-a #10 zsh short for: select's short form too, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("true; select i (1 2 3) cd ..; rm -rf skills", { cwd: join(root, "a", "b", "c") })] })],
+    ...inRoot("2b-ii-b1h1 #5 a loop header that hides its body", [
+      ...["for", "select"].flatMap((loop): [string, string][] => [
+        [`${loop} with a variable named in, then a ( list`, `${loop} in (1) rm -rf skills; true`],
+        [`${loop} with a do right after its variable`, `${loop} i do rm -rf skills; done; true`],
+      ]),
+      ["for with a variable named do", "for do do rm -rf skills; done; true"],
+      ["for with a { right after its variable", "for i { rm -rf skills }; true"],
+      ["for with a { joined to its body", "for i {rm -rf skills }; true"],
+      ["for with a variable named in on the next line", "for \\\nin (1) rm -rf skills; true"],
+    ]),
     ["2b-ii-a #10 zsh short for (a pin: arithmetic already voids): a C-style for, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("for ((i=0;i<3;i++)) cd ..; rm -rf skills", { cwd: join(root, "a", "b", "c") })] })],
     ...([
       ["a glob qualifier's code in the list", ({ root }) => `for i (*(e:'rm -rf ${root}/skills':)) true`],
@@ -1753,6 +1763,13 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["2b-i #4 tmux new-session: code that only reads, run in its root", ({ root }) => ({ before: [codexCommand("tmux new-session -d 'cat /dev/null'", { cwd: root })] })],
     ["2b-i #6 key=value: dd of= names an unrelated file", () => ({ before: [codexCommand("dd if=/dev/zero of=/Users/maintainer/x count=1")] })],
     ["2b-i #7 uncounted moves: a for loop's cd .. with no write after it, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("for i in 1 2 3; do cd ..; done; pwd", { cwd: join(root, "a", "b", "c") })] })],
+    ...inRoot("2b-ii-b1h1 #5 a loop header read whole (a pin)", [
+      ["an in list", "for i in a b; do cat f; done"],
+      ["no list, then a ;", "for i; do cat f; done"],
+      ["no list, then a newline", "for i\ndo cat f; done"],
+      ["an in list that holds the word do", "for i in do; do cat f; done"],
+      ["a variable named in, with an in list", "for in in 1; do cat f; done"],
+    ]),
     ["2b-i #7 uncounted moves: a for loop's cd .., then a write to an absolute path elsewhere, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("for i in 1 2 3; do cd ..; done; touch /Users/maintainer/x", { cwd: join(root, "a", "b", "c") })] })],
     ["2b-i R1 #5 tmux abbreviation (a pin): new-sess with code that only reads, run in its root", ({ root }) => ({ before: [codexCommand("tmux new-sess -d 'cat /dev/null'", { cwd: root })] })],
     ["2b-i R1 #6 pin: tmux new is new-session's alias, not a start of several commands, its code read again, run in its root", ({ root }) => ({ before: [codexCommand("tmux new -d 'cat /dev/null'", { cwd: root })] })],

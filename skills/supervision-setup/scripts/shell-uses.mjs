@@ -474,12 +474,12 @@ function scan(line, heredoc = false, nested = true, legacy = false) {
   // the next word, `skip` that the text up to the next separator belongs to
   // no command, `arithmetic` that a `((` there opens arithmetic, as after a
   // `for`.
-  // `loopHead` says the frame is in a `for` or `select` header that has
-  // seen no `in`, where zsh's short form takes a `(` list (at paren depth
-  // `headDepth`) whose close starts the body.
+  // `loopHead` is where the header's words start in a `for` or `select`
+  // header that has seen no `in`, else 0: zsh's short form takes a `(` list
+  // there (at paren depth `headDepth`) whose close starts the body.
   const frameOf = (kind, at, quoted) => ({
     kind, at, quoted, parens: [], braces: 0, cases: [], command: true, skip: false, arithmetic: false, test: false,
-    loopHead: false, headDepth: 0,
+    loopHead: 0, headDepth: 0,
   });
   const frames = [frameOf(heredoc ? "heredoc" : "line", 0, false)];
   let quote = heredoc ? '"' : "";
@@ -500,7 +500,7 @@ function scan(line, heredoc = false, nested = true, legacy = false) {
       frame.at = found.push("") - 1;
       held[frame.at] = false;
     }
-    Object.assign(frame, { command: true, skip: false, arithmetic: false, test: false, loopHead: false });
+    Object.assign(frame, { command: true, skip: false, arithmetic: false, test: false, loopHead: 0 });
     wordStart = true;
   };
   // A compound command ends: what follows up to a separator is no command.
@@ -569,8 +569,13 @@ function scan(line, heredoc = false, nested = true, legacy = false) {
       Object.assign(openCase, { state: "pattern", patternStart: true });
       return 2;
     }
-    // A header's `in` starts a word list: no short-form `(` list follows.
-    if (frame.loopHead && wordAt(i, "in")) frame.loopHead = false;
+    // A header's first word is its variable, even `in` or `do`. After it, an
+    // `in` starts a word list, so no short-form `(` list follows; a `do`, or a
+    // `{` with or without a blank after it, starts the body, which is not read.
+    if (frame.loopHead && !BLANKS.test(text.slice(frame.loopHead, i))) {
+      if (wordAt(i, "in")) frame.loopHead = 0;
+      else unsure ||= wordAt(i, "do") || text[i] === "{";
+    }
     if (!frame.command) return 0;
     const prefix = COMMAND_PREFIXES.find((word) => wordAt(i, word)) ?? matchAt(TIME, i);
     loops ||= prefix === "while" || prefix === "until";
@@ -597,7 +602,7 @@ function scan(line, heredoc = false, nested = true, legacy = false) {
     if (loop) {
       loops = true;
       ended(frame);
-      Object.assign(frame, { arithmetic: true, loopHead: true, headDepth: frame.parens.length });
+      Object.assign(frame, { arithmetic: true, loopHead: i + loop.length, headDepth: frame.parens.length });
       return loop.length;
     }
     const definition = matchAt(FUNCTION, i);
@@ -727,7 +732,7 @@ function scan(line, heredoc = false, nested = true, legacy = false) {
       const list = !subshell && wordStart && frame.loopHead && frame.parens.length === frame.headDepth;
       frame.parens.push(subshell ? "subshell" : list ? "list" : text[i - 1] === "=" ? "array" : "word");
       if (list) {
-        frame.loopHead = false;
+        frame.loopHead = 0;
         // The list voids the line, as it did when no body was read: a glob qualifier in it can run code.
         evaluates = true;
       }
