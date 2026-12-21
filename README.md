@@ -804,8 +804,8 @@ lets a consuming repo name the commit it pins by its version.
   A later slice takes these up.
 - **zsh's `=( )` in other places keeps the read**, and zsh, not bash, runs it:
   after a `case` pattern's `)` (`case x in x)=(rm -rf skills) ;; esac`), after
-  `<&-` (`cat <&-=(…)`), inside a word's `{ }` (`cat {x,=(…)}`), and as a
-  setting's value (`x==(rm -rf skills); true`). A later slice takes these up.
+  `<&-` (`cat <&-=(…)`), and as a setting's value (`x==(rm -rf skills); true`).
+  A later slice takes these up.
 - **A `#` after a blank other than a space, a tab or a newline is read as a
   comment.** In `cat f\r#x; rm -rf skills` (`\r` a carriage return) zsh and bash
   keep `\r#x` in the word and run the `rm`. A later slice takes this up.
