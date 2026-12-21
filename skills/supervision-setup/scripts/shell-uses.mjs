@@ -133,6 +133,8 @@ const SETTING_AT = /[A-Za-z_]\w*=/y;
 const ENV_VALUE_OPTIONS = new Set(["--unset", "--chdir", "--split-string"]);
 /** Short `env` options, grouped or not, whose last takes the next word as its value. */
 const ENV_VALUE_FLAGS = /^-[^-]*[uCPS]$/;
+/** The most `env` commands read inside one another: each copies the words after it, so a long run of them is slow, then overflows the stack. */
+const MAX_ENVS = 64;
 /** `time` and its option, after which a command still starts. */
 const TIME = /time(?:[ \t]+-p)?(?=[\s;&|()<>]|$)/y;
 /** A function's definition up to its body: `name()` or `function name`, `()` optional. */
@@ -623,8 +625,9 @@ function scan(line, heredoc = false, nested = true, legacy = false) {
     const frame = frames.at(-1);
     if (char === HEREDOC_MARK) {
       const body = heredocCommands(bodies.shift());
-      found.push(...body.commands);
-      held.push(...body.held);
+      // One push each: a spread's arguments overflow the stack on a long body.
+      for (const command of body.commands) found.push(command);
+      for (const flag of body.held) held.push(flag);
       lost ||= body.lost;
       unsure ||= body.unsure;
       evaluates ||= body.evaluates;
@@ -825,8 +828,9 @@ function shellWords(part) {
  * (`lost`), when it holds an unquoted `()` anywhere, a function definition
  * or a heredoc operator that may sit in a comment or a quote, or ends at a trimmed delimiter line
  * (`unsure`), when it holds text the shell may evaluate at run time
- * (`evaluates`) or skips a setting holding a `$` or a backtick, or when it
- * yields no command and is more than blanks and comments; with
+ * (`evaluates`) or skips a setting holding a `$` or a backtick, when it
+ * nests more than `MAX_ENVS` `env` commands, or when it yields no command
+ * and is more than blanks and comments; with
  * `heredoc`; and with `substituted`, one flag per command, true when its
  * words held a `$(` or backtick substitution, lifted out as a command of
  * its own, whose output the shell splits into its words; a command left
@@ -844,13 +848,18 @@ function shellWords(part) {
  */
 export function shellCommands(line) {
   let evaluatedSetting = false;
+  let tooDeep = false;
   const bare = [];
-  const command = (words) => {
+  const command = (words, envs = 0) => {
+    if (envs > MAX_ENVS) {
+      tooDeep = true;
+      return [];
+    }
     const start = words.findIndex((word) => !SETTING.test(word));
     const settings = words.slice(0, start < 0 ? words.length : start);
     evaluatedSetting ||= settings.some((word) => EVALUATED.test(word));
     if (start < 0) {
-      bare.push(...settings);
+      for (const setting of settings) bare.push(setting);
       return [];
     }
     const [first, ...rest] = words.slice(start);
@@ -860,7 +869,7 @@ export function shellCommands(line) {
     while (run < rest.length && rest[run].startsWith("-")) {
       run += ENV_VALUE_OPTIONS.has(rest[run]) || ENV_VALUE_FLAGS.test(rest[run]) ? 2 : 1;
     }
-    return [{ words: [name, ...rest], settings }, ...(run < rest.length ? command(rest.slice(run)) : [])];
+    return [{ words: [name, ...rest], settings }, ...(run < rest.length ? command(rest.slice(run), envs + 1) : [])];
   };
   const { found, held, closed, lost, heredoc, unsure, evaluates, loops } = commandTexts(line);
   const read = found.flatMap((part, at) => {
@@ -877,7 +886,7 @@ export function shellCommands(line) {
   return {
     commands, substituted: read.map(({ substituted }) => substituted), settings: read.map(({ settings }) => settings), bare,
     blank: read.map(({ blank }) => blank),
-    closed: closed && !lost && !unsure && !evaluates && !evaluatedSetting && !empty, heredoc, loops,
+    closed: closed && !lost && !unsure && !evaluates && !evaluatedSetting && !tooDeep && !empty, heredoc, loops,
   };
 }
 

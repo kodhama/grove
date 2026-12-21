@@ -1684,6 +1684,11 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
       ["R1 #9 wget -4O, a value after a digit flag", ({ file }) => `wget -4O${file} https://x`],
     ] as [string, (paths: ReturnType<typeof skillFolder>) => string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
       [`2b-ii-a #9 attached short option: ${what}, run from /tmp`, (paths) => ({ before: [codexCommand(line(paths), { cwd: "/tmp" })] })]),
+    ...inRoot("2b-ii-b1h1 #7 a very long line", [
+      ["a heredoc body of 130000 substitutions, one a writer", `cat <<EOF\n${"$(cat f)\n".repeat(130000)}$(rm -rf skills)\nEOF`],
+      ["over-void, accepted: env nested past the cap", `${"env ".repeat(65)}cat f`],
+      ["over-void, accepted: tmux with more new-session words than the cap", `tmux ${"new ".repeat(65)}`],
+    ]),
     ["2b-ii-a #10 zsh short for: the body after the list is a command, rm -rf skills run in its root", ({ root }) => ({ before: [codexCommand("true; for i (1) rm -rf skills", { cwd: root })] })],
     ["2b-ii-a #10 zsh short for (a pin: a line with no other command already voids), run in its root", ({ root }) => ({ before: [codexCommand("for i (1) rm -rf skills", { cwd: root })] })],
     ["2b-ii-a #10 zsh short for: a body's cd .. is an uncounted move, run in <root>/a/b/c", ({ root }) => ({ before: [codexCommand("for i (1 2 3) cd ..; rm -rf skills", { cwd: join(root, "a", "b", "c") })] })],
@@ -1749,6 +1754,11 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["O10: a write to a folder whose name extends the skill's", ({ dir }) => ({ before: [codexCommand(`sed -i '' 's/a/b/' ${dir}-x/a.md`)] })],
     ["O7: node -e that names no skill path", () => ({ before: [codexCommand("node -e \"console.log(1)\"")] })],
     ["O7: bash -c that only reads", () => ({ before: [codexCommand(nested(1, "cat /dev/null"))] })],
+    ...inRoot("2b-ii-b1h1 #7 a very long line that only reads", [
+      ["a heredoc body of 130000 substitutions", `cat <<EOF\n${"$(cat f)\n".repeat(130000)}EOF`],
+      ["130000 settings, then a command", `${"a=1 ".repeat(130000)}; true`],
+      ["env nested up to the cap (a pin)", `${"env ".repeat(64)}cat f`],
+    ]),
     ["#4 depth: three nested bash -c that only read, at the depth cap", () => ({ before: [codexCommand(nested(3, "cat /dev/null"))] })],
     ["A2 wide: typeset with no arithmetic flag", () => ({ before: [codexCommand("read x < /tmp/pl; typeset y=x")] })],
     ["#2 printf: a %s format, no numeric conversion", () => ({ before: [codexCommand("read x < /tmp/pl; printf '%s\\n' x")] })],

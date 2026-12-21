@@ -710,6 +710,8 @@ function runsFrom(words) {
 const CODE_RUNNERS = new Set(["eval", "env", "su", "flock", "watch", "tmux"]);
 /** The tmux commands whose command runs from the folder the tmux client runs in. */
 const TMUX_HERE = new Set(["new-session", "new"]);
+/** The most of those words read on one line: the code is tried from every word after them, and a long run overflows the stack. */
+const MAX_TMUX_STARTS = 64;
 /** The tmux commands whose command runs from a session's or a pane's folder, which the gate cannot tell. */
 const TMUX_ELSEWHERE = new Set(["new-window", "neww", "split-window", "splitw", "respawn-pane", "respawnp", "respawn-window", "respawnw"]);
 /** The tmux commands that make a pane, each name with its alias. */
@@ -872,7 +874,8 @@ const fromEachStart = (words) => words.flatMap((word, i) => (word.startsWith("-"
  * `env` string with an escape or whose first word is an option, `su` with no code (it runs a shell on its
  * input) or as a login (`-`, `-l`, `--login`: from the user's home),
  * `env -C` or `--chdir`, a `-c` with tmux's `new-session`, a tmux command
- * word that starts several pane-making commands, and the tmux commands that
+ * word that starts several pane-making commands, more `new-session` words
+ * than `MAX_TMUX_STARTS`, and the tmux commands that
  * run from a session's or a pane's folder (`new-window`, `split-window`,
  * `respawn-pane`, `respawn-window`).
  */
@@ -902,6 +905,7 @@ function codeOf(command, words) {
     if (words.some((word) => TMUX_ELSEWHERE.has(word)) || named.some(([, pane]) => pane === null || (pane && pane !== "new-session"))) return null;
     const here = [...words.flatMap((word, i) => (TMUX_HERE.has(word) ? [i] : [])), ...named.flatMap(([i, pane]) => (pane ? [i] : []))];
     if (here.length === 0) return codes.map(({ value }) => value);
+    if (here.length > MAX_TMUX_STARTS) return null;
     const at = Math.min(...here);
     return words.some((word) => /^-[^-]*c/.test(word)) ? null : fromEachStart(words.slice(at + 1));
   }
