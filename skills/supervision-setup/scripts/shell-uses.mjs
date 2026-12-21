@@ -191,9 +191,9 @@ function delimiterAt(text, at) {
  * of `;&|<>()`, so that `'a'b` is `a` and `a\ b` is `a`. A word it cannot
  * read takes nothing (`length` 0). It reads after `HEREDOC`'s operator, so
  * the older reading's backtrack that took the `-` of `<<-` as the delimiter
- * is not kept: `cat <<-;true` with a line `-` after it reads no heredoc, a
- * read the older reading voided, and a syntax error at line 1 in a shell,
- * so nothing runs.
+ * is not kept: `readHeredocs` is unsure of every `<<-` with no word after
+ * it, which voids more than that backtrack did (`cat <<-;` alone too). bash,
+ * zsh and sh each reject such a line at line 1.
  */
 const OLD_DELIMITER = /\\?(['"]?)([^\s'"\\;&|<>()]+)\1/y;
 function oldDelimiterAt(text, at) {
@@ -347,8 +347,7 @@ const sameHeredocs = (line) => !line.includes("<<") || JSON.stringify(readHeredo
  * Where the older reading of a heredoc's delimiter (`oldDelimiterAt`) takes
  * the line's heredocs out otherwise, the line is read that way too: both
  * readings' commands count, and the line is closed only when both are, so
- * no line the older reading voided keeps the read, save the `<<-` lines
- * `oldDelimiterAt` names.
+ * no line the older reading voided keeps the read.
  */
 function commandTexts(line) {
   const read = scan(line);
@@ -369,7 +368,8 @@ function commandTexts(line) {
  * and backslashes removed (`delimiterAt`); a word with any part quoted or
  * escaped makes a quoted heredoc, and one the gate cannot read with
  * certainty takes nothing out and makes the line `unsure`, as does an
- * operator line that runs on past its delimiter (`continues`). With
+ * operator line that runs on past its delimiter (`continues`), or a `<<-`
+ * with no word after it. With
  * `legacy`, the delimiter is read the older way (`oldDelimiterAt`), which
  * `commandTexts` and `heredocCommands` read beside this one. An unquoted
  * heredoc's operator becomes a mark where its body's
@@ -401,7 +401,7 @@ function readHeredocs(line, legacy = false) {
       const delimiter = (legacy ? oldDelimiterAt : delimiterAt)(text, operator.index + opener.length);
       // A delimiter the gate cannot read, or an operator line that runs on
       // to the next, leaves the line unread: it voids.
-      if (!delimiter.sure || (delimiter.length > 0 && continues(text.slice(operator.index + opener.length + delimiter.length)))) {
+      if (!delimiter.sure || (dash && !legacy && delimiter.length === 0) || (delimiter.length > 0 && continues(text.slice(operator.index + opener.length + delimiter.length)))) {
         unsure = true;
         continue;
       }
