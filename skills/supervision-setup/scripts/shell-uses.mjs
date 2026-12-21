@@ -238,9 +238,10 @@ const EVALUATED = /[$`]/;
  * The commands an unquoted heredoc's body runs, read as the shell expands
  * it, which is as a double-quoted word would be, except that a `"` in the
  * body itself is text; inside a `$(` or backtick in it, quotes are quotes
- * again. A body whose `$(` or backtick never closes runs nothing, and hides
- * nothing after it. `lost` and `unsure` are the body's own, as `scan` gives
- * them. A `<<` in an unquoted body is text to the shell, not a heredoc, so a
+ * again. A body the scan does not close (an open `$(` or backtick, or a
+ * `case` or comment in one that takes its `)`) gives no commands, though a
+ * shell may run some, so it is `unsure`: the line voids. `lost` and
+ * `unsure` are else the body's own, as `scan` gives them. A `<<` in an unquoted body is text to the shell, not a heredoc, so a
  * body that holds one is also read again whole, with no heredoc taken out of
  * it, and the commands of both readings count: a `$(` behind a quoted
  * `<<'Y'` in it is found. Where the older delimiter reading
@@ -250,7 +251,7 @@ const EVALUATED = /[$`]/;
 const heredocCommands = (body) => {
   const read = (nested, legacy = false) => {
     const { found, held, closed, lost, unsure, evaluates, heredoc } = scan(body, true, nested, legacy);
-    return { commands: closed ? found.slice(1) : [], held: closed ? held.slice(1) : [], lost, unsure, evaluates: evaluates || EVALUATED.test(found[0]), heredoc };
+    return { commands: closed ? found.slice(1) : [], held: closed ? held.slice(1) : [], lost, unsure: unsure || !closed, evaluates: evaluates || EVALUATED.test(found[0]), heredoc };
   };
   const readings = [read(true)];
   if (!sameHeredocs(body)) readings.push(read(true, true));

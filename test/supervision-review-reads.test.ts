@@ -1454,6 +1454,14 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
       ["a command after it, then a line that is a -", "cat <<-;true\n-"],
       ["over-void, accepted: nothing after it", "cat <<-;"],
     ]),
+    ...inRoot("2b-ii-b1h1 R1 #1 a heredoc body left open", [
+      ["a case with no esac in a <=( )", "cat <<EOF\n$(cat <=(case x in a) echo hi)\n$(rm -rf skills)\nEOF"],
+      ["the same in a <( )", "cat <<EOF\n$(cat <(case x in a) echo hi)\n$(rm -rf skills)\nEOF"],
+      ["a backslash-newline after the esac", "cat <<EOF\n$(cat <=(case x in a) echo hi;; esac\\\n))\n$(rm -rf skills)\nEOF"],
+      ["a comment that hides a )", "cat <<EOF\n$(cat >=(x;#) )\n$(rm -rf skills)\nEOF"],
+      ["over-void, accepted: a lone backtick", "cat <<EOF\na ` tick\nEOF"],
+      ["over-void, accepted: an unclosed $(", "cat <<EOF\na $( open\nEOF"],
+    ]),
     ["2b-i #1 =( ): zsh's =( ) runs its commands, run in its root", ({ root }) => ({ before: [codexCommand("cat =(rm -rf skills)", { cwd: root })] })],
     ["2b-i #1 =( ): a read-only command given a =( ) word is flagged as for $( ), run from /tmp", () => ({ before: [codexCommand("cat =(cat /tmp/x)", { cwd: "/tmp" })] })],
     ...inRoot("2b-ii-b1h1 #4 zsh's =( ) right after a redirect", [
@@ -1770,6 +1778,8 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["a write after the use", ({ file }) => ({ after: [codexCommand(`sed -i '' 's/a/b/' ${file}`), fileChange({ [file]: { type: "update", unified_diff: "", move_path: null } })] })],
     ["a heredoc into cat, which only prints it", ({ file }) => ({ before: [codexCommand(`cat <<'EOF'\nprintf x > ${file}\nEOF`)] })],
     ...inRoot("2b-ii-b1h1 #1 <<- (a pin)", [["a word after it", "cat <<-E\n\thi\n\tE"]]),
+    ["2b-ii-b1h1 R1 #1 a heredoc body that closes (a pin): $(cat f), run from /tmp", () => ({ before: [codexCommand("cat <<EOF\nhi $(cat f)\nEOF", { cwd: "/tmp" })] })],
+    ["2b-ii-b1h1 R1 #1 a heredoc body that closes (a pin): a quoted body's $(date) and ${x}, run from /tmp", () => ({ before: [codexCommand("cat <<'EOF'\n$(date) ${x} `\nEOF", { cwd: "/tmp" })] })],
     ["a line that is only a comment", () => ({ before: [codexCommand("# nothing runs")] })],
     ...inRoot("2b-ii-b1h1 #2 a ) where the delimiter stops (a pin)", [["it ends the word", "(cat <<E)\nhi\nE"]]),
     ["E4: ls with 2>/dev/null", ({ dir }) => ({ before: [codexCommand(`ls ${dir} 2>/dev/null`)] })],
