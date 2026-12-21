@@ -522,9 +522,17 @@ function scan(line, heredoc = false, nested = true, legacy = false) {
   const wordAt = (i, word) =>
     text.startsWith(word, i) && (i + word.length === text.length || WORD_END.test(text[i + word.length]));
   // Whether the `(` at i follows a `=` that starts a word, as in zsh's `=(…)`:
-  // after a blank, a separator, a `(`, or a redirect, `>!` too (and `&!`).
-  const equalsStartsWord = (i) =>
-    text[i - 1] === "=" && (i === 1 || /(?:[\s;&|(<>]|[>&]!)$/.test(text.slice(Math.max(0, i - 3), i - 1)));
+  // after a blank, a separator, a `(`, or a redirect, `>!` too (and `&!`),
+  // that no backslash escapes.
+  const equalsStartsWord = (i) => {
+    if (text[i - 1] !== "=") return false;
+    if (i === 1 || /[\s;&|(]/.test(text[i - 2])) return true;
+    const redirect = /(?:[<>]|[>&]!)$/.exec(text.slice(Math.max(0, i - 3), i - 1))?.[0];
+    if (!redirect) return false;
+    let before = i - 2 - redirect.length;
+    while (text[before] === "\\") before--;
+    return (i - 2 - redirect.length - before) % 2 === 0;
+  };
   const matchAt = (pattern, i) => {
     pattern.lastIndex = i;
     return pattern.exec(text)?.[0];

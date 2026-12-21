@@ -671,6 +671,27 @@ describe("a heredoc with CRLF line ends (S4b-2b-ii-b1h1 #3)", () => {
   });
 });
 
+describe("zsh's =( ) after an escaped redirect (S4b-2b-ii-b1h1 R1 #3)", () => {
+  it.each([
+    ["\\>", "noglob echo \\>=(gh)", ["noglob"]],
+    ["\\<", "echo \\<=(gh pr view)", ["echo"]],
+    ["\\>!", "echo \\>!=(gh)", ["echo"]],
+    ["\\&!", "echo \\&!=(gh)", ["echo"]],
+    ["three backslashes", "echo \\\\\\>=(gh)", ["echo"]],
+    ["\\< in an array", "a=(\\<=(gh)); true", ["true"]],
+  ])("names no command of its own: %s", (_what, line, clis) => {
+    expect(clisOf(line)).toEqual(clis);
+  });
+
+  it.each([
+    ["an escaped backslash", "echo \\\\>=(gh)"],
+    ["an escaped backslash, >!", "echo \\\\>!=(gh)"],
+    ["an escaped >, then a >", "echo \\>>=(gh)"],
+  ])("still names it where the redirect is not escaped (a pin): %s", (_what, line) => {
+    expect(clisOf(line)).toEqual(["echo", "gh"]);
+  });
+});
+
 describe("zsh's short for and select (S4b-2b-ii-b2 rows)", () => {
   it("names the body after the ( list as a use, though the list voids the line for the write guard", () => {
     expect(clisOf("for i (1) git status")).toEqual(["git"]);
