@@ -137,6 +137,8 @@ const ENV_VALUE_FLAGS = /^-[^-]*[uCPS]$/;
 const TIME = /time(?:[ \t]+-p)?(?=[\s;&|()<>]|$)/y;
 /** A function's definition up to its body: `name()` or `function name`, `()` optional. */
 const FUNCTION = /(?:function[ \t]+[^\s;&|()<>]+(?:[ \t]*\([ \t]*\))?|[^\s;&|()<>'"\\$`=]+[ \t]*\([ \t]*\))/y;
+/** Text that holds no word: blanks and backslash-newlines only. */
+const BLANKS = /^(?:\s|\\\n)*$/;
 /** The `()` of a function's definition, blanks allowed between the two. */
 const EMPTY_PARENS = /\([ \t]*\)/y;
 /** What a backslash escapes inside double quotes; before anything else it stays. */
