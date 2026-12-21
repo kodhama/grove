@@ -1317,6 +1317,10 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
   const nested = (depth: number, line: string): string =>
     depth === 0 ? line : `bash -c '${nested(depth - 1, line).replaceAll("'", "'\\''")}'`;
 
+  /** Table rows for `[what, line]` pairs, each line run from the skill root, the folder above `skills`. */
+  const inRoot = (label: string, rows: [string, string][]) => rows.map(([what, line]): [string, Parameters<typeof written>[0]] =>
+    [`${label}: ${what}, run in its root`, ({ root }) => ({ before: [codexCommand(line, { cwd: root })] })]);
+
   it.each<[string, Parameters<typeof written>[0]]>([
     ["sed -i on the file", ({ file }) => ({ before: [codexCommand(`sed -i '' 's/a/b/' ${file}`)] })],
     ["a redirect onto the file", ({ file }) => ({ before: [codexCommand(`cat /Users/maintainer/x > ${file}`)] })],
