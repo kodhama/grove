@@ -710,7 +710,11 @@ function runsFrom(words) {
 const CODE_RUNNERS = new Set(["eval", "env", "su", "flock", "watch", "tmux"]);
 /** The tmux commands whose command runs from the folder the tmux client runs in. */
 const TMUX_HERE = new Set(["new-session", "new"]);
-/** The most of those words read on one line: the code is tried from every word after them, and a long run overflows the stack. */
+/**
+ * The most places read on one line where a word is in `TMUX_HERE` or is a
+ * command word tmux takes for `new-session` (`new-s`): the code is tried
+ * from every word after the first, and a long run overflows the stack.
+ */
 const MAX_TMUX_STARTS = 64;
 /** The tmux commands whose command runs from a session's or a pane's folder, which the gate cannot tell. */
 const TMUX_ELSEWHERE = new Set(["new-window", "neww", "split-window", "splitw", "respawn-pane", "respawnp", "respawn-window", "respawnw"]);
@@ -903,7 +907,7 @@ function codeOf(command, words) {
     const named = [own.end, ...words.flatMap((word, i) => (i >= own.end && word.endsWith(";") ? [i + 1] : []))]
       .filter((i) => i < words.length).map((i) => [i, tmuxPane(words[i])]);
     if (words.some((word) => TMUX_ELSEWHERE.has(word)) || named.some(([, pane]) => pane === null || (pane && pane !== "new-session"))) return null;
-    const here = [...words.flatMap((word, i) => (TMUX_HERE.has(word) ? [i] : [])), ...named.flatMap(([i, pane]) => (pane ? [i] : []))];
+    const here = [...new Set([...words.flatMap((word, i) => (TMUX_HERE.has(word) ? [i] : [])), ...named.flatMap(([i, pane]) => (pane ? [i] : []))])];
     if (here.length === 0) return codes.map(({ value }) => value);
     if (here.length > MAX_TMUX_STARTS) return null;
     const at = Math.min(...here);
