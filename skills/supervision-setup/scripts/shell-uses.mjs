@@ -400,6 +400,10 @@ function readHeredocs(line, legacy = false) {
       const [opener, dash] = operator;
       const delimiter = (legacy ? oldDelimiterAt : delimiterAt)(text, operator.index + opener.length);
       const rest = text.slice(operator.index + opener.length + delimiter.length);
+      // zsh reads a `(…)` there as more of the word (`<<E(x)`), so the body
+      // ends elsewhere. The heredoc is still taken out, so that `shellUses`
+      // counts no line of its body.
+      unsure ||= rest.startsWith("(");
       // A delimiter the gate cannot read, or an operator line that runs on
       // to the next, leaves the line unread: it voids.
       if (!delimiter.sure || (dash && !legacy && delimiter.length === 0) || (delimiter.length > 0 && continues(rest))) {

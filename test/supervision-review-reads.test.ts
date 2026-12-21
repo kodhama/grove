@@ -1591,6 +1591,10 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
       ["an unsure delimiter (a pin): a backtick", (root: string) => `cat <<E\`x\`F\nrm -rf ${root}/skills\nEOF`],
     ] as [string, (root: string) => string][]).map(([what, line]): [string, Parameters<typeof written>[0]] =>
       [`2b-ii-a #2 heredoc delimiter: ${what}, run in its root`, ({ root }) => ({ before: [codexCommand(line(root), { cwd: root })] })]),
+    ...inRoot("2b-ii-b1h1 #2 a ( where the delimiter stops", [
+      ["zsh ends the body at E(x), not at E", "cat <<E(x)\nE(x)\nrm -rf skills\nE"],
+      ["a delimiter that starts with a (, after a blank", "cat << (x)\n'\n(x)\nrm -rf skills\n#'"],
+    ]),
     ...([
       ["an array setting's [x]= subscript", "read x < /tmp/pl; arr=([x]=1)"],
       ["an appending array setting's [x]= subscript", "read x < /tmp/pl; arr+=([x]=1)"],
@@ -1724,6 +1728,7 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["a heredoc into cat, which only prints it", ({ file }) => ({ before: [codexCommand(`cat <<'EOF'\nprintf x > ${file}\nEOF`)] })],
     ...inRoot("2b-ii-b1h1 #1 <<- (a pin)", [["a word after it", "cat <<-E\n\thi\n\tE"]]),
     ["a line that is only a comment", () => ({ before: [codexCommand("# nothing runs")] })],
+    ...inRoot("2b-ii-b1h1 #2 a ) where the delimiter stops (a pin)", [["it ends the word", "(cat <<E)\nhi\nE"]]),
     ["E4: ls with 2>/dev/null", ({ dir }) => ({ before: [codexCommand(`ls ${dir} 2>/dev/null`)] })],
     ["E4: cat with 2>&1, piped to head", ({ file }) => ({ before: [codexCommand(`cat ${file} 2>&1 | head`)] })],
     ["E6: a quoted () is text", ({ file }) => ({ before: [codexCommand(`grep 'f()' ${file}`)] })],
