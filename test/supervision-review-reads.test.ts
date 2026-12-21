@@ -1781,6 +1781,8 @@ describe("a write to the skill file voids its read (F11, fail closed)", () => {
     ["a write after the use", ({ file }) => ({ after: [codexCommand(`sed -i '' 's/a/b/' ${file}`), fileChange({ [file]: { type: "update", unified_diff: "", move_path: null } })] })],
     ["a heredoc into cat, which only prints it", ({ file }) => ({ before: [codexCommand(`cat <<'EOF'\nprintf x > ${file}\nEOF`)] })],
     ...inRoot("2b-ii-b1h1 #1 <<- (a pin)", [["a word after it", "cat <<-E\n\thi\n\tE"]]),
+    ["2b-ii-b1h1 R1 #4 a <<- with a quoted, empty delimiter (a pin), run from /tmp", () => ({ before: [codexCommand("cat <<-''\ncat f\n\n", { cwd: "/tmp" })] })],
+    ["2b-ii-b1h1 R1 #4 the same with a bare <<- in a body it ends (a pin), run from /tmp", () => ({ before: [codexCommand("cat <<EOF\n<<-''\n<<-\n\nEOF", { cwd: "/tmp" })] })],
     ["2b-ii-b1h1 R1 #1 a heredoc body that closes (a pin): $(cat f), run from /tmp", () => ({ before: [codexCommand("cat <<EOF\nhi $(cat f)\nEOF", { cwd: "/tmp" })] })],
     ["2b-ii-b1h1 R1 #1 a heredoc body that closes (a pin): a quoted body's $(date) and ${x}, run from /tmp", () => ({ before: [codexCommand("cat <<'EOF'\n$(date) ${x} `\nEOF", { cwd: "/tmp" })] })],
     ["a line that is only a comment", () => ({ before: [codexCommand("# nothing runs")] })],

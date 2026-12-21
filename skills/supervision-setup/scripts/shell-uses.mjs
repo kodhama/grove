@@ -262,8 +262,18 @@ const heredocCommands = (body) => {
   }));
 };
 
-/** Whether the older delimiter reading (`oldDelimiterAt`) takes a line's heredocs out as `delimiterAt`'s does. */
-const sameHeredocs = (line) => !line.includes("<<") || JSON.stringify(readHeredocs(line)) === JSON.stringify(readHeredocs(line, true));
+/**
+ * Whether the older delimiter reading (`oldDelimiterAt`) adds nothing to
+ * `delimiterAt`'s: it takes the same heredocs out, and is unsure only where
+ * that one is. A bare `<<-` makes only that one unsure, and the line voids
+ * already: read both ways, each nested level would double the work.
+ */
+const sameHeredocs = (line) => {
+  if (!line.includes("<<")) return true;
+  const { unsure, ...read } = readHeredocs(line);
+  const { unsure: oldUnsure, ...old } = readHeredocs(line, true);
+  return (unsure || !oldUnsure) && JSON.stringify(read) === JSON.stringify(old);
+};
 
 /**
  * A shell line's commands as text, read left to right (`found`), and whether

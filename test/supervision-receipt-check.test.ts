@@ -692,6 +692,18 @@ describe("zsh's =( ) after an escaped redirect (S4b-2b-ii-b1h1 R1 #3)", () => {
   });
 });
 
+describe("a <<- with no word after it (S4b-2b-ii-b1h1 R1 #4)", () => {
+  it.each(["cat <<-;", "cat f # <<-"])("names its command once: %s", (line) => {
+    expect(clisOf(line)).toEqual(["cat"]);
+  });
+
+  it("is not read twice at each level of nested heredocs", () => {
+    let line = "hi";
+    for (let level = 8; level > 0; level--) line = `$(cat <<E${level} <<-\n${line}\nE${level}\n)`;
+    expect(clisOf(line)).toHaveLength(71);
+  });
+});
+
 describe("zsh's short for and select (S4b-2b-ii-b2 rows)", () => {
   it("names the body after the ( list as a use, though the list voids the line for the write guard", () => {
     expect(clisOf("for i (1) git status")).toEqual(["git"]);
