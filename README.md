@@ -497,15 +497,20 @@ also have surrounding quotes.
   word. An escaped `\<<`
   starts no heredoc, a `<<` inside an unquoted heredoc's body is text, so a
   `$( )` behind it is read, and zsh's `=( )` runs its commands where it
-  starts a word, though not right after a `<` or `>` (`<=(…)`), which Known
-  gaps names. A heredoc's
+  starts a word, right after a redirect too (`<=(…)`, `>!=(…)`). A heredoc's
   delimiter is its whole word, quotes and backslashes removed (`true"X"` is
   `trueX`, `'a'b` is `ab`), any quoted part making the body literal, and
-  one the gate cannot read (an unclosed quote, a `$`, a backtick) voids.
+  one the gate cannot read (an unclosed quote, a `$`, a backtick) voids. So
+  does one the shell may read longer than the gate: a `(` follows it
+  (`<<E(x)`, all of it the delimiter in zsh), or it stops at a blank other
+  than a space, a tab or a newline, so any heredoc with CRLF line ends
+  voids, an accepted over-void. A `<<-` with no word after it voids as well,
+  which is more than main voided before (a bare `cat <<-;` too); bash, zsh
+  and sh each reject it, but a quoted one voids with it (`grep "<<-;" f`),
+  an accepted over-void.
   The older reading of a delimiter (a bare word, or one wholly quoted, so
   `'a'b` is `a`) is kept beside it, and the line voids when either reading
-  does, save the older reading's `-` of `<<-` taken as a delimiter, which
-  Known gaps names; an operator line that runs on past its delimiter, by a trailing
+  does; an operator line that runs on past its delimiter, by a trailing
   backslash or an open quote, voids too. A
   `<(`, `>(` or word-starting `=(` inside an array's words runs its
   commands, as `$( )` there does, and an array word that starts with `[`
@@ -527,7 +532,13 @@ also have surrounding quotes.
   zsh's short `for i (1 2 3) cmd` (and `select`), the body after the list
   is read as a command, and the line counts as a loop; the list voids the
   line, as does zsh's `foreach` with its list, since a glob qualifier in it
-  can run code. A skill may be
+  can run code. A header that hides its body from the gate voids the line,
+  even when the body only reads, an accepted over-void: a `for` or `select`
+  with a `do` or a `{` after its variable and no `in` (`for i do …`,
+  `for i { … }`), zsh's brace `case` (`case x { x) … }`), and a `case` whose
+  subject is the word `in`. A line's length alone voids nothing, but more
+  than 64 `env` commands inside one another, or more than 64 `new-session`
+  words after a `tmux`, void. A skill may be
   read in chunks, so once a Codex call fails so,
   every Codex call before it in its thread that read the same skill file
   does too; a call whose skill file is unknown (a relative read with no
@@ -759,18 +770,6 @@ lets a consuming repo name the commit it pins by its version.
   only a first-word interpreter is caught: `python3 - < f` voids, while
   `command python3 - < f` and `timeout 60 bash < f` keep the read. A later
   slice closes this in code.
-- **A `<<-` read with `-` as its delimiter keeps the read.** Where no word
-  follows `<<-`, the older delimiter reading took its `-` as the delimiter,
-  so a read such as `cat <<-;true` with a line `-` after it, or `cat <<-;`
-  with the lines `hi` and ` -` after it, voided. The whole-word reader takes
-  `<<-` as the operator, so it reads no heredoc there and such a read keeps
-  it. Each is a syntax error at line 1 in bash, zsh and sh, so nothing
-  runs. A later slice restores the older reading.
-- **zsh's `<=( )` and `>=( )` keep the read.** `cat <=(rm -rf skills)` and
-  `cat >=(rm -rf skills)` run the command inside, but the `=(` follows a
-  `<` or `>` rather than starting a word, so the scan does not read it.
-  No earlier redirect is needed; `cat < =(…)`, with a blank, voids. A
-  later slice closes this in code.
 - **Code that reaches the shell another way keeps the read**: a folder
   `cd` finds through `CDPATH` or `cdable_vars`, a bare folder name run as
   a `cd` with `auto_cd` (`setopt auto_cd; work/x; rm -rf ../../skills`), a
