@@ -399,9 +399,10 @@ function readHeredocs(line, legacy = false) {
     for (const operator of text.matchAll(HEREDOC)) {
       const [opener, dash] = operator;
       const delimiter = (legacy ? oldDelimiterAt : delimiterAt)(text, operator.index + opener.length);
+      const rest = text.slice(operator.index + opener.length + delimiter.length);
       // A delimiter the gate cannot read, or an operator line that runs on
       // to the next, leaves the line unread: it voids.
-      if (!delimiter.sure || (dash && !legacy && delimiter.length === 0) || (delimiter.length > 0 && continues(text.slice(operator.index + opener.length + delimiter.length)))) {
+      if (!delimiter.sure || (dash && !legacy && delimiter.length === 0) || (delimiter.length > 0 && continues(rest))) {
         unsure = true;
         continue;
       }
